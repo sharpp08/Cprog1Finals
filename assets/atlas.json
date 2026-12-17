@@ -1,0 +1,954 @@
+{
+  "chef_idle_0": {
+    "file": "assets/sprites/chef_idle_0.png",
+    "source_rect": [
+      85,
+      41,
+      92,
+      150
+    ],
+    "size": [
+      92,
+      150
+    ],
+    "baseline": 147
+  },
+  "chef_idle_1": {
+    "file": "assets/sprites/chef_idle_1.png",
+    "source_rect": [
+      193,
+      36,
+      91,
+      155
+    ],
+    "size": [
+      91,
+      155
+    ],
+    "baseline": 152
+  },
+  "chef_idle_2": {
+    "file": "assets/sprites/chef_idle_2.png",
+    "source_rect": [
+      291,
+      37,
+      90,
+      154
+    ],
+    "size": [
+      90,
+      154
+    ],
+    "baseline": 151
+  },
+  "chef_idle_3": {
+    "file": "assets/sprites/chef_idle_3.png",
+    "source_rect": [
+      390,
+      37,
+      89,
+      154
+    ],
+    "size": [
+      89,
+      154
+    ],
+    "baseline": 151
+  },
+  "chef_walk_0": {
+    "file": "assets/sprites/chef_walk_0.png",
+    "source_rect": [
+      89,
+      200,
+      88,
+      137
+    ],
+    "size": [
+      88,
+      137
+    ],
+    "baseline": 134
+  },
+  "chef_walk_1": {
+    "file": "assets/sprites/chef_walk_1.png",
+    "source_rect": [
+      193,
+      195,
+      84,
+      142
+    ],
+    "size": [
+      84,
+      142
+    ],
+    "baseline": 139
+  },
+  "chef_walk_2": {
+    "file": "assets/sprites/chef_walk_2.png",
+    "source_rect": [
+      290,
+      193,
+      90,
+      144
+    ],
+    "size": [
+      90,
+      144
+    ],
+    "baseline": 141
+  },
+  "chef_walk_3": {
+    "file": "assets/sprites/chef_walk_3.png",
+    "source_rect": [
+      397,
+      192,
+      87,
+      145
+    ],
+    "size": [
+      87,
+      145
+    ],
+    "baseline": 142
+  },
+  "chef_run_0": {
+    "file": "assets/sprites/chef_run_0.png",
+    "source_rect": [
+      95,
+      347,
+      85,
+      123
+    ],
+    "size": [
+      85,
+      123
+    ],
+    "baseline": 120
+  },
+  "chef_run_1": {
+    "file": "assets/sprites/chef_run_1.png",
+    "source_rect": [
+      195,
+      339,
+      84,
+      131
+    ],
+    "size": [
+      84,
+      131
+    ],
+    "baseline": 128
+  },
+  "chef_run_2": {
+    "file": "assets/sprites/chef_run_2.png",
+    "source_rect": [
+      299,
+      342,
+      86,
+      128
+    ],
+    "size": [
+      86,
+      128
+    ],
+    "baseline": 125
+  },
+  "chef_run_3": {
+    "file": "assets/sprites/chef_run_3.png",
+    "source_rect": [
+      400,
+      339,
+      90,
+      131
+    ],
+    "size": [
+      90,
+      131
+    ],
+    "baseline": 128
+  },
+  "chef_interact_neutral": {
+    "file": "assets/sprites/chef_interact_neutral.png",
+    "source_rect": [
+      96,
+      480,
+      85,
+      133
+    ],
+    "size": [
+      85,
+      133
+    ],
+    "baseline": 130
+  },
+  "chef_interact_pointing": {
+    "file": "assets/sprites/chef_interact_pointing.png",
+    "source_rect": [
+      190,
+      477,
+      98,
+      136
+    ],
+    "size": [
+      98,
+      136
+    ],
+    "baseline": 133
+  },
+  "chef_interact_grabbing": {
+    "file": "assets/sprites/chef_interact_grabbing.png",
+    "source_rect": [
+      295,
+      479,
+      84,
+      134
+    ],
+    "size": [
+      84,
+      134
+    ],
+    "baseline": 131
+  },
+  "chef_interact_holding_burger": {
+    "file": "assets/sprites/chef_interact_holding_burger.png",
+    "source_rect": [
+      389,
+      470,
+      130,
+      143
+    ],
+    "size": [
+      130,
+      143
+    ],
+    "baseline": 140
+  },
+  "chef_other_happy": {
+    "file": "assets/sprites/chef_other_happy.png",
+    "source_rect": [
+      77,
+      610,
+      108,
+      136
+    ],
+    "size": [
+      108,
+      136
+    ],
+    "baseline": 133
+  },
+  "chef_other_blush": {
+    "file": "assets/sprites/chef_other_blush.png",
+    "source_rect": [
+      194,
+      617,
+      85,
+      129
+    ],
+    "size": [
+      85,
+      129
+    ],
+    "baseline": 126
+  },
+  "chef_other_carry": {
+    "file": "assets/sprites/chef_other_carry.png",
+    "source_rect": [
+      284,
+      613,
+      93,
+      133
+    ],
+    "size": [
+      93,
+      133
+    ],
+    "baseline": 130
+  },
+  "chef_other_spatula": {
+    "file": "assets/sprites/chef_other_spatula.png",
+    "source_rect": [
+      394,
+      608,
+      100,
+      138
+    ],
+    "size": [
+      100,
+      138
+    ],
+    "baseline": 135
+  },
+  "chef_other_dizzy": {
+    "file": "assets/sprites/chef_other_dizzy.png",
+    "source_rect": [
+      491,
+      610,
+      88,
+      136
+    ],
+    "size": [
+      88,
+      136
+    ],
+    "baseline": 133
+  },
+  "customer_0": {
+    "file": "assets/sprites/customer_0.png",
+    "source_rect": [
+      531,
+      61,
+      97,
+      139
+    ],
+    "size": [
+      97,
+      139
+    ],
+    "baseline": 136
+  },
+  "customer_1": {
+    "file": "assets/sprites/customer_1.png",
+    "source_rect": [
+      629,
+      56,
+      96,
+      144
+    ],
+    "size": [
+      96,
+      144
+    ],
+    "baseline": 141
+  },
+  "customer_2": {
+    "file": "assets/sprites/customer_2.png",
+    "source_rect": [
+      732,
+      44,
+      87,
+      156
+    ],
+    "size": [
+      87,
+      156
+    ],
+    "baseline": 153
+  },
+  "customer_3": {
+    "file": "assets/sprites/customer_3.png",
+    "source_rect": [
+      833,
+      51,
+      91,
+      149
+    ],
+    "size": [
+      91,
+      149
+    ],
+    "baseline": 146
+  },
+  "customer_4": {
+    "file": "assets/sprites/customer_4.png",
+    "source_rect": [
+      535,
+      216,
+      90,
+      160
+    ],
+    "size": [
+      90,
+      160
+    ],
+    "baseline": 157
+  },
+  "customer_5": {
+    "file": "assets/sprites/customer_5.png",
+    "source_rect": [
+      625,
+      224,
+      102,
+      152
+    ],
+    "size": [
+      102,
+      152
+    ],
+    "baseline": 149
+  },
+  "customer_6": {
+    "file": "assets/sprites/customer_6.png",
+    "source_rect": [
+      738,
+      223,
+      88,
+      153
+    ],
+    "size": [
+      88,
+      153
+    ],
+    "baseline": 150
+  },
+  "customer_7": {
+    "file": "assets/sprites/customer_7.png",
+    "source_rect": [
+      829,
+      228,
+      94,
+      148
+    ],
+    "size": [
+      94,
+      148
+    ],
+    "baseline": 145
+  },
+  "restaurant_exterior": {
+    "file": "assets/sprites/restaurant_exterior.png",
+    "source_rect": [
+      933,
+      14,
+      589,
+      349
+    ],
+    "size": [
+      589,
+      349
+    ],
+    "baseline": 347
+  },
+  "restaurant_interior": {
+    "file": "assets/sprites/restaurant_interior.png",
+    "source_rect": [
+      741,
+      410,
+      501,
+      332
+    ],
+    "size": [
+      501,
+      332
+    ],
+    "baseline": 330
+  },
+  "furniture_sofa_red": {
+    "file": "assets/sprites/furniture_sofa_red.png",
+    "source_rect": [
+      1270,
+      404,
+      121,
+      67
+    ],
+    "size": [
+      121,
+      67
+    ],
+    "baseline": 65
+  },
+  "furniture_booth_orange": {
+    "file": "assets/sprites/furniture_booth_orange.png",
+    "source_rect": [
+      1401,
+      407,
+      120,
+      52
+    ],
+    "size": [
+      120,
+      52
+    ],
+    "baseline": 50
+  },
+  "furniture_chair_red_1": {
+    "file": "assets/sprites/furniture_chair_red_1.png",
+    "source_rect": [
+      1279,
+      490,
+      53,
+      65
+    ],
+    "size": [
+      53,
+      65
+    ],
+    "baseline": 63
+  },
+  "furniture_chair_red_2": {
+    "file": "assets/sprites/furniture_chair_red_2.png",
+    "source_rect": [
+      1346,
+      488,
+      57,
+      60
+    ],
+    "size": [
+      57,
+      60
+    ],
+    "baseline": 58
+  },
+  "furniture_table_round_large": {
+    "file": "assets/sprites/furniture_table_round_large.png",
+    "source_rect": [
+      1428,
+      476,
+      93,
+      66
+    ],
+    "size": [
+      93,
+      66
+    ],
+    "baseline": 64
+  },
+  "furniture_table_round_1": {
+    "file": "assets/sprites/furniture_table_round_1.png",
+    "source_rect": [
+      1273,
+      564,
+      70,
+      54
+    ],
+    "size": [
+      70,
+      54
+    ],
+    "baseline": 52
+  },
+  "furniture_table_round_2": {
+    "file": "assets/sprites/furniture_table_round_2.png",
+    "source_rect": [
+      1352,
+      550,
+      75,
+      59
+    ],
+    "size": [
+      75,
+      59
+    ],
+    "baseline": 57
+  },
+  "furniture_table_wood": {
+    "file": "assets/sprites/furniture_table_wood.png",
+    "source_rect": [
+      1437,
+      547,
+      82,
+      62
+    ],
+    "size": [
+      82,
+      62
+    ],
+    "baseline": 60
+  },
+  "furniture_plant": {
+    "file": "assets/sprites/furniture_plant.png",
+    "source_rect": [
+      1278,
+      638,
+      52,
+      79
+    ],
+    "size": [
+      52,
+      79
+    ],
+    "baseline": 77
+  },
+  "furniture_stove_kitchen": {
+    "file": "assets/sprites/furniture_stove_kitchen.png",
+    "source_rect": [
+      1330,
+      615,
+      148,
+      133
+    ],
+    "size": [
+      148,
+      133
+    ],
+    "baseline": 131
+  },
+  "furniture_framed_burger": {
+    "file": "assets/sprites/furniture_framed_burger.png",
+    "source_rect": [
+      1466,
+      616,
+      59,
+      62
+    ],
+    "size": [
+      59,
+      62
+    ],
+    "baseline": 60
+  },
+  "furniture_prep_cart": {
+    "file": "assets/sprites/furniture_prep_cart.png",
+    "source_rect": [
+      1479,
+      685,
+      47,
+      63
+    ],
+    "size": [
+      47,
+      63
+    ],
+    "baseline": 61
+  },
+  "bg_city": {
+    "file": "assets/sprites/bg_city.png",
+    "source_rect": [
+      10,
+      781,
+      339,
+      219
+    ],
+    "size": [
+      339,
+      219
+    ],
+    "baseline": 217
+  },
+  "bg_park": {
+    "file": "assets/sprites/bg_park.png",
+    "source_rect": [
+      354,
+      780,
+      276,
+      219
+    ],
+    "size": [
+      276,
+      219
+    ],
+    "baseline": 217
+  },
+  "bg_town": {
+    "file": "assets/sprites/bg_town.png",
+    "source_rect": [
+      637,
+      778,
+      331,
+      221
+    ],
+    "size": [
+      331,
+      221
+    ],
+    "baseline": 219
+  },
+  "food_burger": {
+    "file": "assets/sprites/food_burger.png",
+    "source_rect": [
+      977,
+      800,
+      91,
+      85
+    ],
+    "size": [
+      91,
+      85
+    ],
+    "baseline": 83
+  },
+  "food_fries": {
+    "file": "assets/sprites/food_fries.png",
+    "source_rect": [
+      1071,
+      794,
+      65,
+      80
+    ],
+    "size": [
+      65,
+      80
+    ],
+    "baseline": 78
+  },
+  "food_soda": {
+    "file": "assets/sprites/food_soda.png",
+    "source_rect": [
+      1142,
+      782,
+      49,
+      85
+    ],
+    "size": [
+      49,
+      85
+    ],
+    "baseline": 83
+  },
+  "food_milkshake": {
+    "file": "assets/sprites/food_milkshake.png",
+    "source_rect": [
+      1200,
+      778,
+      57,
+      94
+    ],
+    "size": [
+      57,
+      94
+    ],
+    "baseline": 92
+  },
+  "food_lettuce": {
+    "file": "assets/sprites/food_lettuce.png",
+    "source_rect": [
+      982,
+      886,
+      74,
+      54
+    ],
+    "size": [
+      74,
+      54
+    ],
+    "baseline": 52
+  },
+  "food_tomato": {
+    "file": "assets/sprites/food_tomato.png",
+    "source_rect": [
+      1057,
+      884,
+      64,
+      53
+    ],
+    "size": [
+      64,
+      53
+    ],
+    "baseline": 51
+  },
+  "food_cheese": {
+    "file": "assets/sprites/food_cheese.png",
+    "source_rect": [
+      1123,
+      878,
+      75,
+      59
+    ],
+    "size": [
+      75,
+      59
+    ],
+    "baseline": 57
+  },
+  "food_patty": {
+    "file": "assets/sprites/food_patty.png",
+    "source_rect": [
+      1198,
+      877,
+      66,
+      52
+    ],
+    "size": [
+      66,
+      52
+    ],
+    "baseline": 50
+  },
+  "food_bun_top": {
+    "file": "assets/sprites/food_bun_top.png",
+    "source_rect": [
+      990,
+      939,
+      87,
+      59
+    ],
+    "size": [
+      87,
+      59
+    ],
+    "baseline": 57
+  },
+  "food_bun_middle": {
+    "file": "assets/sprites/food_bun_middle.png",
+    "source_rect": [
+      1081,
+      938,
+      89,
+      59
+    ],
+    "size": [
+      89,
+      59
+    ],
+    "baseline": 57
+  },
+  "food_bun_bottom": {
+    "file": "assets/sprites/food_bun_bottom.png",
+    "source_rect": [
+      1174,
+      936,
+      90,
+      60
+    ],
+    "size": [
+      90,
+      60
+    ],
+    "baseline": 58
+  },
+  "ui_coin": {
+    "file": "assets/sprites/ui_coin.png",
+    "source_rect": [
+      1306,
+      783,
+      48,
+      49
+    ],
+    "size": [
+      48,
+      49
+    ],
+    "baseline": 47
+  },
+  "ui_star": {
+    "file": "assets/sprites/ui_star.png",
+    "source_rect": [
+      1358,
+      781,
+      52,
+      51
+    ],
+    "size": [
+      52,
+      51
+    ],
+    "baseline": 49
+  },
+  "ui_heart": {
+    "file": "assets/sprites/ui_heart.png",
+    "source_rect": [
+      1415,
+      782,
+      61,
+      54
+    ],
+    "size": [
+      61,
+      54
+    ],
+    "baseline": 52
+  },
+  "ui_clock": {
+    "file": "assets/sprites/ui_clock.png",
+    "source_rect": [
+      1479,
+      782,
+      50,
+      52
+    ],
+    "size": [
+      50,
+      52
+    ],
+    "baseline": 50
+  },
+  "ui_check": {
+    "file": "assets/sprites/ui_check.png",
+    "source_rect": [
+      1304,
+      843,
+      52,
+      46
+    ],
+    "size": [
+      52,
+      46
+    ],
+    "baseline": 44
+  },
+  "ui_x": {
+    "file": "assets/sprites/ui_x.png",
+    "source_rect": [
+      1361,
+      843,
+      47,
+      47
+    ],
+    "size": [
+      47,
+      47
+    ],
+    "baseline": 45
+  },
+  "ui_pause": {
+    "file": "assets/sprites/ui_pause.png",
+    "source_rect": [
+      1419,
+      843,
+      51,
+      49
+    ],
+    "size": [
+      51,
+      49
+    ],
+    "baseline": 47
+  },
+  "ui_play": {
+    "file": "assets/sprites/ui_play.png",
+    "source_rect": [
+      1480,
+      843,
+      48,
+      49
+    ],
+    "size": [
+      48,
+      49
+    ],
+    "baseline": 47
+  },
+  "ui_order_bubble": {
+    "file": "assets/sprites/ui_order_bubble.png",
+    "source_rect": [
+      1304,
+      896,
+      104,
+      73
+    ],
+    "size": [
+      104,
+      73
+    ],
+    "baseline": 71
+  },
+  "ui_speech_bubble": {
+    "file": "assets/sprites/ui_speech_bubble.png",
+    "source_rect": [
+      1414,
+      896,
+      115,
+      69
+    ],
+    "size": [
+      115,
+      69
+    ],
+    "baseline": 67
+  },
+  "ui_progress_bar": {
+    "file": "assets/sprites/ui_progress_bar.png",
+    "source_rect": [
+      1303,
+      961,
+      151,
+      38
+    ],
+    "size": [
+      151,
+      38
+    ],
+    "baseline": 36
+  }
+}
