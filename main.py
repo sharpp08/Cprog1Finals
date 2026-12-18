@@ -16,6 +16,7 @@ from chef import Chef
 from customer import Customer
 from order import INGREDIENT_SPRITE, INGREDIENT_KEY
 from button import Button
+from campaign import CampaignMap, get_region_for_level, load_campaign_data, save_campaign_data
 
 # ----------------- CONFIG & CONSTANTS -----------------
 SCREEN_WIDTH = 960
@@ -73,6 +74,8 @@ class Game:
         self.exterior_bg = self.assets.load("restaurant_exterior")
         self.interior_bg = self.assets.load("restaurant_interior")
 
+        self.campaign_map = CampaignMap(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg, self.assets)
+
         self.setup_buttons()
 
     def load_high_score(self):
@@ -117,18 +120,46 @@ class Game:
         self.btn_shop_next = Button(cx - 110, 430, 220, 50, "CONTINUE", font=self.font_md)
         self.btn_restart = Button(cx - 110, 350, 220, 50, "RESTART", font=self.font_md)
 
-    def reset_game(self):
+    def start_campaign_level(self, lvl):
+        self.level = lvl
         self.score = 0
-        self.coins = 20
+        self.coins = 20 + lvl * 5
         self.hearts = 3
-        self.level = 1
-        self.upgrades = {"patience": 1.0, "tips": 1.0, "speed": 1.0}
         self.customers = []
         self.burger.clear()
-        self.spawn_timer = self.spawn_interval
-        self.spawn_interval = 5.5
-        self.bg_name = "bg_city"
+        self.spawn_timer = 0.0
+        self.spawn_interval = max(2.5, 5.5 - lvl * 0.05)
+        
+        region = get_region_for_level(lvl)
+        self.bg_name = region["bg"]
         self.exterior_bg = self.assets.load("restaurant_exterior")
+        self.state = "playing"
+
+    def complete_current_level(self):
+        # Calculate stars based on remaining hearts & score
+        target_score = self.level * 500
+        stars = 3 if self.score >= target_score * 1.2 else (2 if self.score >= target_score else 1)
+        
+        # Save campaign progress
+        cdata = self.campaign_map.data
+        lvl_str = str(self.level)
+        if lvl_str not in cdata["levels"]:
+            cdata["levels"][lvl_str] = {"stars": 0, "high_score": 0}
+        
+        cdata["levels"][lvl_str]["stars"] = max(cdata["levels"][lvl_str].get("stars", 0), stars)
+        cdata["levels"][lvl_str]["high_score"] = max(cdata["levels"][lvl_str].get("high_score", 0), self.score)
+        
+        # Unlock next level
+        next_lvl = self.level + 1
+        if next_lvl <= 60:
+            cdata["max_unlocked"] = max(cdata["max_unlocked"], next_lvl)
+            
+        save_campaign_data(cdata)
+        
+        # Return to campaign map
+        self.campaign_map = CampaignMap(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg, self.assets)
+        self.campaign_map.focus_on_level(min(60, self.level + 1))
+        self.state = "campaign_map"
 
     def run(self):
         running = True
@@ -149,11 +180,15 @@ class Game:
     def handle_event(self, event):
         if self.state == "menu":
             if self.btn_play.handle_event(event):
-                self.reset_game()
-                self.state = "playing"
+                # Open Candy Crush style campaign map instead of instantly starting level 1
+                self.campaign_map = CampaignMap(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg, self.assets)
+                self.state = "campaign_map"
             elif self.btn_quit.handle_event(event):
                 pygame.quit()
                 sys.exit()
+
+        elif self.state == "campaign_map":
+            self.campaign_map.handle_event(event, self)
 
         elif self.state == "playing":
             if self.btn_pause.handle_event(event):
@@ -294,7 +329,7 @@ class Game:
             self.customers = [c for c in self.customers if c.state != "gone"]
 
             if self.score >= self.level * 500:
-                self.state = "shop"
+                self.complete_current_level()
 
         for fb in list(self.feedbacks):
             icon_name, timer, fx, fy = fb
@@ -310,6 +345,9 @@ class Game:
 
         if self.state == "menu":
             self.draw_menu()
+        elif self.state == "campaign_map":
+            self.campaign_map.update(1.0 / FPS) # or animate
+            self.campaign_map.draw(self.screen)
         elif self.state in ("playing", "paused"):
             self.draw_game()
             if self.state == "paused":
