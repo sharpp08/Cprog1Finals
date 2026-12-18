@@ -62,11 +62,11 @@ class Game:
         self.upgrades = {"patience": 1.0, "tips": 1.0, "speed": 1.0}
 
         stations = {"counter": 280, "kitchen": 680}
-        self.chef = Chef(self.assets, stations, ground_y=500)
+        self.chef = Chef(self.assets, stations, ground_y=465)
         self.burger = Burger()
         self.customers = []
-        self.spawn_timer = 0.0
-        self.spawn_interval = 5.0
+        self.spawn_timer = 5.0
+        self.spawn_interval = 5.5
 
         self.feedbacks = []
         self.bg_name = "bg_city"
@@ -96,18 +96,18 @@ class Game:
     def setup_buttons(self):
         """Create all menu, gameplay, pause, and shop controls."""
         cx = SCREEN_WIDTH // 2
-        self.btn_play = Button(cx - 110, 300, 220, 52, "PLAY", font=self.font_md)
-        self.btn_quit = Button(cx - 110, 370, 220, 52, "QUIT", font=self.font_md)
+        self.btn_play = Button(cx - 140, 430, 280, 58, "PLAY", font=self.font_lg)
+        self.btn_quit = Button(cx - 140, 505, 280, 58, "QUIT", font=self.font_lg)
         self.btn_pause = Button(SCREEN_WIDTH - 112, 8, 92, 46, "PAUSE", font=self.font_sm)
 
         self.ingredient_buttons = []
         for index, (_, label) in enumerate(INGREDIENT_LIST):
             key = str(index + 1)
             self.ingredient_buttons.append(
-                (key, Button(20 + index * 126, 585, 116, 42, label, font=self.font_sm))
+                (key, Button(16 + index * 156, 578, 148, 48, label.replace(" (", " [").replace(")", "]"), font=self.font_sm))
             )
-        self.btn_serve = Button(790, 535, 150, 42, "SERVE [ENTER]", font=self.font_sm)
-        self.btn_trash = Button(790, 582, 150, 42, "CLEAR", font=self.font_sm)
+        self.btn_serve = Button(744, 510, 200, 42, "SERVE  [ENTER]", font=self.font_sm)
+        self.btn_trash = Button(744, 558, 200, 38, "CLEAR  [BACKSPACE]", font=self.font_sm)
 
         self.btn_resume = Button(cx - 110, 300, 220, 50, "RESUME", font=self.font_md)
         self.btn_menu = Button(cx - 110, 365, 220, 50, "MAIN MENU", font=self.font_md)
@@ -125,8 +125,8 @@ class Game:
         self.upgrades = {"patience": 1.0, "tips": 1.0, "speed": 1.0}
         self.customers = []
         self.burger.clear()
-        self.spawn_timer = 0.0
-        self.spawn_interval = 5.0
+        self.spawn_timer = self.spawn_interval
+        self.spawn_interval = 5.5
         self.bg_name = "bg_city"
         self.exterior_bg = self.assets.load("restaurant_exterior")
 
@@ -270,8 +270,9 @@ class Game:
             active_customers = [c for c in self.customers if c.state != "gone"]
             if self.spawn_timer >= self.spawn_interval and len(active_customers) < max_customers:
                 self.spawn_timer = 0.0
-                slot_x = 220 + len(active_customers) * 160
-                new_customer = Customer(self.assets, slot_x, 480, self.level, self.upgrades["patience"], max_ingredients=4 + min(2, self.level))
+                slot_positions = (190, 450, 710)
+                slot_x = slot_positions[min(len(active_customers), len(slot_positions) - 1)]
+                new_customer = Customer(self.assets, slot_x, 455, self.level, self.upgrades["patience"], max_ingredients=4 + min(2, self.level))
                 self.customers.append(new_customer)
 
             for c in self.customers:
@@ -326,23 +327,24 @@ class Game:
         overlay.fill((20, 20, 30, 160))
         self.screen.blit(overlay, (0, 0))
 
-        title = self.font_lg.render("BURGER-ASSEMBLY MASTER", True, (255, 220, 100))
-        self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 140))
+        title_font = pygame.font.SysFont("Arial", 30, bold=True)
+        title = title_font.render("BURGER-ASSEMBLY MASTER", True, (255, 225, 115))
+        self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 330))
 
-        hs_txt = self.font_md.render(f"High Score: {self.high_score}", True, (240, 240, 240))
-        self.screen.blit(hs_txt, (SCREEN_WIDTH // 2 - hs_txt.get_width() // 2, 210))
+        hs_txt = self.font_md.render(f" HIGH SCORE: {self.high_score} ", True, (255, 255, 255))
+        self.screen.blit(hs_txt, (SCREEN_WIDTH // 2 - hs_txt.get_width() // 2, 382))
 
         self.btn_play.draw(self.screen)
         self.btn_quit.draw(self.screen)
 
     def draw_game(self):
         bg_img = self.assets.load(self.bg_name)
-        bg_img = pygame.transform.smoothscale(bg_img, (SCREEN_WIDTH, 300))
+        bg_img = pygame.transform.smoothscale(bg_img, (SCREEN_WIDTH, 225))
         self.screen.blit(bg_img, (0, 0))
 
         interior = self.assets.load("restaurant_interior")
-        interior = pygame.transform.smoothscale(interior, (SCREEN_WIDTH, 360))
-        self.screen.blit(interior, (0, 280))
+        interior = pygame.transform.smoothscale(interior, (SCREEN_WIDTH, 300))
+        self.screen.blit(interior, (0, 205))
 
         for c in self.customers:
             c.draw(self.screen, show_order_bubble=True, ui=None)
@@ -354,8 +356,8 @@ class Game:
             ic = pygame.transform.smoothscale(ic, (36, 36))
             self.screen.blit(ic, (int(fx - 18), int(fy - int(1.2 - timer) * 20)))
 
-        hud_bg = pygame.Surface((SCREEN_WIDTH, 65), pygame.SRCALPHA)
-        hud_bg.fill((30, 20, 10, 220))
+        hud_bg = pygame.Surface((SCREEN_WIDTH, 62), pygame.SRCALPHA)
+        hud_bg.fill((20, 28, 36, 235))
         self.screen.blit(hud_bg, (0, 0))
 
         coin_icon = pygame.transform.smoothscale(self.assets.load("ui_coin"), (24, 24))
@@ -371,26 +373,29 @@ class Game:
         self.screen.blit(s_txt, (172, 18))
 
         lvl_txt = self.font_md.render(f"Lvl {self.level}", True, (100, 220, 250))
-        self.screen.blit(lvl_txt, (350, 18))
+        self.screen.blit(lvl_txt, (390, 18))
 
         for i in range(self.hearts):
             self.screen.blit(heart_icon, (SCREEN_WIDTH - 120 - i * 32, 20))
 
         self.btn_pause.draw(self.screen)
 
-        panel = pygame.Surface((SCREEN_WIDTH, 110), pygame.SRCALPHA)
-        panel.fill((40, 30, 20, 230))
-        self.screen.blit(panel, (0, 530))
+        panel = pygame.Surface((SCREEN_WIDTH, 170), pygame.SRCALPHA)
+        panel.fill((24, 29, 36, 242))
+        self.screen.blit(panel, (0, 470))
+        pygame.draw.line(self.screen, (255, 205, 90), (0, 470), (SCREEN_WIDTH, 470), 3)
 
-        stack_x = 20
-        stack_y = 545
+        build_label = self.font_sm.render(f"YOUR BURGER  {len(self.burger.list())}/{self.burger.max_height}", True, (255, 225, 145))
+        self.screen.blit(build_label, (18, 510))
+        stack_x = 205
+        stack_y = 500
         for ing in self.burger.list():
             icon_name = INGREDIENT_SPRITE.get(ing)
             if icon_name:
                 ic = self.assets.load(icon_name)
-                ic = pygame.transform.smoothscale(ic, (32, 32))
+                ic = pygame.transform.smoothscale(ic, (30, 30))
                 self.screen.blit(ic, (stack_x, stack_y))
-                stack_x += 36
+                stack_x += 34
 
         for ing_key, btn in self.ingredient_buttons:
             btn.draw(self.screen)
