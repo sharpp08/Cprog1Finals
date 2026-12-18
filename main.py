@@ -53,8 +53,6 @@ class Game:
         # Cache display-sized artwork so static backgrounds are not resampled
         # every frame. Pillow is already a project dependency.
         self._scaled_asset_cache = {}
-        self._present_size = None
-        self._present_surface = None
         pygame.display.set_caption("Burger-Assembly Master")
         self.clock = pygame.time.Clock()
 
@@ -418,7 +416,8 @@ class Game:
         # unsharp mask restores crisp outlines without harsh halos.
         frame_bytes = pygame.image.tostring(self.screen, "RGB")
         image = Image.frombytes("RGB", (SCREEN_WIDTH, SCREEN_HEIGHT), frame_bytes)
-        image = image.resize(display_size, Image.Resampling.LANCZOS)
+        resampling = getattr(Image, "Resampling", Image)
+        image = image.resize(display_size, resampling.LANCZOS)
         image = image.filter(ImageFilter.UnsharpMask(radius=1.0, percent=125, threshold=3))
         pygame_frame = pygame.image.fromstring(image.tobytes(), display_size, "RGB")
         self.display.blit(pygame_frame, (0, 0))
