@@ -9,6 +9,7 @@ import sys
 import json
 import random
 import pygame
+from PIL import Image, ImageFilter
 
 from asset_manager import AssetManager
 from burger import Burger
@@ -49,6 +50,11 @@ class Game:
         # The display surface may use the monitor's native resolution in fullscreen.
         self.display = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
         self.screen = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT)).convert()
+        # Cache display-sized artwork so static backgrounds are not resampled
+        # every frame. Pillow is already a project dependency.
+        self._scaled_asset_cache = {}
+        self._present_size = None
+        self._present_surface = None
         pygame.display.set_caption("Burger-Assembly Master")
         self.clock = pygame.time.Clock()
 
@@ -398,19 +404,37 @@ class Game:
         elif self.state == "game_over":
             self.draw_game_over()
 
-        # Scale the logical game canvas to the entire physical display.
-        # This keeps every existing screen coordinate and button functional.
-        display_size = self.display.get_size()
-        if self.screen.get_size() != display_size:
-            frame = pygame.transform.scale(self.screen, display_size)
-            self.display.blit(frame, (0, 0))
-        else:
-            self.display.blit(self.screen, (0, 0))
+        self._present_frame()
         pygame.display.flip()
 
+    def _present_frame(self):
+        """Present the logical canvas with high-quality, sharpened fullscreen scaling."""
+        display_size = self.display.get_size()
+        if display_size == (SCREEN_WIDTH, SCREEN_HEIGHT):
+            self.display.blit(self.screen, (0, 0))
+            return
+
+        # Lanczos retains more edge detail than bilinear smoothscale. A mild
+        # unsharp mask restores crisp outlines without harsh halos.
+        frame_bytes = pygame.image.tostring(self.screen, "RGB")
+        image = Image.frombytes("RGB", (SCREEN_WIDTH, SCREEN_HEIGHT), frame_bytes)
+        image = image.resize(display_size, Image.Resampling.LANCZOS)
+        image = image.filter(ImageFilter.UnsharpMask(radius=1.0, percent=125, threshold=3))
+        pygame_frame = pygame.image.fromstring(image.tobytes(), display_size, "RGB")
+        self.display.blit(pygame_frame, (0, 0))
+
+    def _scaled_asset(self, name, size):
+        """Return a cached, high-quality scaled asset for the logical canvas."""
+        key = (name, tuple(size))
+        cached = self._scaled_asset_cache.get(key)
+        if cached is None:
+            source = self.assets.load(name)
+            cached = pygame.transform.smoothscale(source, size)
+            self._scaled_asset_cache[key] = cached
+        return cached
+
     def draw_menu(self):
-        bg = self.assets.load("restaurant_exterior")
-        bg = pygame.transform.smoothscale(bg, (SCREEN_WIDTH, SCREEN_HEIGHT))
+        bg = self._scaled_asset("restaurant_exterior", (SCREEN_WIDTH, SCREEN_HEIGHT))
         self.screen.blit(bg, (0, 0))
 
         overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
@@ -430,8 +454,7 @@ class Game:
 
     def draw_game(self):
         # Use provided bg.webp as the full-screen immersive gameplay background
-        bg_img = self.assets.load("bg.webp")
-        bg_img = pygame.transform.smoothscale(bg_img, (SCREEN_WIDTH, SCREEN_HEIGHT))
+        bg_img = self._scaled_asset("bg.webp", (SCREEN_WIDTH, SCREEN_HEIGHT))
         self.screen.blit(bg_img, (0, 0))
 
         # Atmospheric lighting overlay
