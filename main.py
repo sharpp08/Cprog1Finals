@@ -36,6 +36,41 @@ INGREDIENT_LIST = [
 ]
 
 class Game:
+    def __init__(self):
+        pygame.init()
+        pygame.mixer.init()
+        self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+        pygame.display.set_caption("Burger-Assembly Master")
+        self.clock = pygame.time.Clock()
+
+        self.assets = AssetManager(scale=1)
+        self.font_sm = pygame.font.SysFont("Arial", 18, bold=True)
+        self.font_md = pygame.font.SysFont("Arial", 24, bold=True)
+        self.font_lg = pygame.font.SysFont("Arial", 36, bold=True)
+
+        self.state = "menu"
+        self.score = 0
+        self.coins = 50
+        self.hearts = 3
+        self.level = 1
+        self.high_score = self.load_high_score()
+
+        self.upgrades = {"patience": 1.0, "tips": 1.0, "speed": 1.0}
+
+        stations = {"counter": 280, "kitchen": 680}
+        self.chef = Chef(self.assets, stations, ground_y=500)
+        self.burger = Burger()
+        self.customers = []
+        self.spawn_timer = 0.0
+        self.spawn_interval = 5.0
+
+        self.feedbacks = []
+        self.bg_name = "bg_city"
+        self.exterior_bg = self.assets.load("restaurant_exterior")
+        self.interior_bg = self.assets.load("restaurant_interior")
+
+        self.setup_buttons()
+
 
 
 
@@ -141,6 +176,7 @@ class Game:
                 self.state = "playing"
             elif self.btn_menu.handle_event(event):
                 self.state = "menu"
+
 
 
 
