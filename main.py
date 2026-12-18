@@ -17,6 +17,7 @@ from customer import Customer
 from order import INGREDIENT_SPRITE, INGREDIENT_KEY
 from button import Button
 from campaign import CampaignMap, get_region_for_level, load_campaign_data, save_campaign_data
+from settings_menu import SettingsMenu
 
 # ----------------- CONFIG & CONSTANTS -----------------
 SCREEN_WIDTH = 960
@@ -99,8 +100,9 @@ class Game:
     def setup_buttons(self):
         """Create all menu, gameplay, pause, and shop controls."""
         cx = SCREEN_WIDTH // 2
-        self.btn_play = Button(cx - 140, 430, 280, 58, "PLAY", font=self.font_lg)
-        self.btn_quit = Button(cx - 140, 505, 280, 58, "QUIT", font=self.font_lg)
+        self.btn_play = Button(cx - 140, 395, 280, 52, "PLAY", font=self.font_lg)
+        self.btn_settings = Button(cx - 140, 460, 280, 52, "SETTINGS", font=self.font_lg)
+        self.btn_quit = Button(cx - 140, 525, 280, 52, "QUIT", font=self.font_lg)
         self.btn_pause = Button(SCREEN_WIDTH - 112, 8, 92, 46, "PAUSE", font=self.font_sm)
 
         self.ingredient_buttons = []
@@ -109,11 +111,12 @@ class Game:
             self.ingredient_buttons.append(
                 (key, Button(16 + index * 156, 578, 148, 48, label.replace(" (", " [").replace(")", "]"), font=self.font_sm))
             )
-        self.btn_serve = Button(560, 514, 190, 44, "SERVE  [ENTER]", font=self.font_sm)
-        self.btn_trash = Button(760, 514, 184, 44, "CLEAR  [BACKSPACE]", font=self.font_sm)
+        self.btn_serve = Button(375, 508, 175, 42, "SERVE  [ENT]", font=self.font_sm)
+        self.btn_trash = Button(560, 508, 175, 42, "CLEAR  [BKSP]", font=self.font_sm)
 
-        self.btn_resume = Button(cx - 110, 300, 220, 50, "RESUME", font=self.font_md)
-        self.btn_menu = Button(cx - 110, 365, 220, 50, "MAIN MENU", font=self.font_md)
+        self.btn_resume = Button(cx - 110, 260, 220, 45, "RESUME", font=self.font_md)
+        self.btn_pause_settings = Button(cx - 110, 320, 220, 45, "SETTINGS", font=self.font_md)
+        self.btn_menu = Button(cx - 110, 380, 220, 45, "MAIN MENU", font=self.font_md)
         self.btn_shop_patience = Button(cx - 180, 230, 360, 48, "PATIENCE +25% (30 coins)", font=self.font_sm)
         self.btn_shop_tips = Button(cx - 180, 290, 360, 48, "TIPS +20% (40 coins)", font=self.font_sm)
         self.btn_shop_speed = Button(cx - 180, 350, 360, 48, "CHEF SPEED +15% (35 coins)", font=self.font_sm)
@@ -183,12 +186,19 @@ class Game:
                 # Open Candy Crush style campaign map instead of instantly starting level 1
                 self.campaign_map = CampaignMap(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg, self.assets)
                 self.state = "campaign_map"
+            elif self.btn_settings.handle_event(event):
+                self.return_state = "menu"
+                self.settings_menu = SettingsMenu(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg)
+                self.state = "settings"
             elif self.btn_quit.handle_event(event):
                 pygame.quit()
                 sys.exit()
 
         elif self.state == "campaign_map":
             self.campaign_map.handle_event(event, self)
+
+        elif self.state == "settings":
+            self.settings_menu.handle_event(event, self)
 
         elif self.state == "playing":
             if self.btn_pause.handle_event(event):
@@ -220,6 +230,10 @@ class Game:
         elif self.state == "paused":
             if self.btn_resume.handle_event(event):
                 self.state = "playing"
+            elif self.btn_pause_settings.handle_event(event):
+                self.return_state = "paused"
+                self.settings_menu = SettingsMenu(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg)
+                self.state = "settings"
             elif self.btn_menu.handle_event(event):
                 self.state = "menu"
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
@@ -348,6 +362,14 @@ class Game:
         elif self.state == "campaign_map":
             self.campaign_map.update(1.0 / FPS) # or animate
             self.campaign_map.draw(self.screen)
+        elif self.state == "settings":
+            if getattr(self, "return_state", "menu") == "paused":
+                # Draw underlying game/pause state first so it's visible behind settings
+                self.draw_game()
+                self.draw_pause_overlay()
+            else:
+                self.draw_menu()
+            self.settings_menu.draw(self.screen)
         elif self.state in ("playing", "paused"):
             self.draw_game()
             if self.state == "paused":
@@ -376,6 +398,7 @@ class Game:
         self.screen.blit(hs_txt, (SCREEN_WIDTH // 2 - hs_txt.get_width() // 2, 382))
 
         self.btn_play.draw(self.screen)
+        self.btn_settings.draw(self.screen)
         self.btn_quit.draw(self.screen)
 
     def draw_game(self):
@@ -478,9 +501,10 @@ class Game:
         self.screen.blit(overlay, (0, 0))
 
         title = self.font_lg.render("PAUSED", True, (255, 220, 100))
-        self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 180))
+        self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 190))
 
         self.btn_resume.draw(self.screen)
+        self.btn_pause_settings.draw(self.screen)
         self.btn_menu.draw(self.screen)
 
     def draw_shop(self):

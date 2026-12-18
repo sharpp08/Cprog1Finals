@@ -1,0 +1,11 @@
+{
+  "master_volume": 1.0,
+  "music_volume": 0.995,
+  "sfx_volume": 1.0,
+  "muted": true,
+  "fullscreen": true,
+  "particles": true,
+  "screen_shake": true,
+  "floating_text": true,
+  "ui_scale": 1.0
+}
