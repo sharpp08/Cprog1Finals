@@ -45,7 +45,10 @@ class Game:
             pygame.mixer.init()
         except pygame.error:
             pass
-        self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+        # Keep a fixed logical canvas for all existing game/UI coordinates.
+        # The display surface may use the monitor's native resolution in fullscreen.
+        self.display = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+        self.screen = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT)).convert()
         pygame.display.set_caption("Burger-Assembly Master")
         self.clock = pygame.time.Clock()
 
@@ -171,6 +174,22 @@ class Game:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
+                # Convert physical display mouse coordinates to the game's
+                # fixed 960x640 logical coordinate space.
+                if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
+                    event_data = event.dict.copy()
+                    display_w, display_h = self.display.get_size()
+                    if "pos" in event_data:
+                        event_data["pos"] = (
+                            round(event_data["pos"][0] * SCREEN_WIDTH / max(1, display_w)),
+                            round(event_data["pos"][1] * SCREEN_HEIGHT / max(1, display_h)),
+                        )
+                    if event.type == pygame.MOUSEMOTION and "rel" in event_data:
+                        event_data["rel"] = (
+                            round(event_data["rel"][0] * SCREEN_WIDTH / max(1, display_w)),
+                            round(event_data["rel"][1] * SCREEN_HEIGHT / max(1, display_h)),
+                        )
+                    event = pygame.event.Event(event.type, event_data)
                 self.handle_event(event)
 
             self.update(dt)
@@ -379,6 +398,14 @@ class Game:
         elif self.state == "game_over":
             self.draw_game_over()
 
+        # Scale the logical game canvas to the entire physical display.
+        # This keeps every existing screen coordinate and button functional.
+        display_size = self.display.get_size()
+        if self.screen.get_size() != display_size:
+            frame = pygame.transform.scale(self.screen, display_size)
+            self.display.blit(frame, (0, 0))
+        else:
+            self.display.blit(self.screen, (0, 0))
         pygame.display.flip()
 
     def draw_menu(self):
