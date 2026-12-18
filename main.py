@@ -444,6 +444,22 @@ class Game:
         self.btn_restart.draw(self.screen)
         self.btn_menu.draw(self.screen)
 
+    def run(self):
+        running = True
+        while running:
+            dt = self.clock.tick(FPS) / 1000.0
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    running = False
+                self.handle_event(event)
+
+            self.update(dt)
+            self.draw()
+
+        self.save_high_score()
+        pygame.quit()
+        sys.exit()
+
 
 KEY_MAP = {
     pygame.K_1: "1",
