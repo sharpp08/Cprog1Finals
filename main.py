@@ -38,7 +38,11 @@ INGREDIENT_LIST = [
 class Game:
     def __init__(self):
         pygame.init()
-        pygame.mixer.init()
+        # Audio is optional; allow startup when no audio device is available.
+        try:
+            pygame.mixer.init()
+        except pygame.error:
+            pass
         self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
         pygame.display.set_caption("Burger-Assembly Master")
         self.clock = pygame.time.Clock()
@@ -71,8 +75,47 @@ class Game:
 
         self.setup_buttons()
 
+    def load_high_score(self):
+        """Load the saved high score, falling back safely when no save exists."""
+        try:
+            with open(SAVE_FILE, "r", encoding="utf-8") as save_file:
+                data = json.load(save_file)
+            return max(0, int(data.get("high_score", 0)))
+        except (OSError, ValueError, TypeError):
+            return 0
 
+    def save_high_score(self):
+        """Persist the best score without interrupting gameplay on I/O errors."""
+        self.high_score = max(self.high_score, self.score)
+        try:
+            with open(SAVE_FILE, "w", encoding="utf-8") as save_file:
+                json.dump({"high_score": self.high_score}, save_file, indent=2)
+        except OSError:
+            pass
 
+    def setup_buttons(self):
+        """Create all menu, gameplay, pause, and shop controls."""
+        cx = SCREEN_WIDTH // 2
+        self.btn_play = Button(cx - 110, 300, 220, 52, "PLAY", font=self.font_md)
+        self.btn_quit = Button(cx - 110, 370, 220, 52, "QUIT", font=self.font_md)
+        self.btn_pause = Button(SCREEN_WIDTH - 112, 8, 92, 46, "PAUSE", font=self.font_sm)
+
+        self.ingredient_buttons = []
+        for index, (_, label) in enumerate(INGREDIENT_LIST):
+            key = str(index + 1)
+            self.ingredient_buttons.append(
+                (key, Button(20 + index * 126, 585, 116, 42, label, font=self.font_sm))
+            )
+        self.btn_serve = Button(790, 535, 150, 42, "SERVE [ENTER]", font=self.font_sm)
+        self.btn_trash = Button(790, 582, 150, 42, "CLEAR", font=self.font_sm)
+
+        self.btn_resume = Button(cx - 110, 300, 220, 50, "RESUME", font=self.font_md)
+        self.btn_menu = Button(cx - 110, 365, 220, 50, "MAIN MENU", font=self.font_md)
+        self.btn_shop_patience = Button(cx - 180, 230, 360, 48, "PATIENCE +25% (30 coins)", font=self.font_sm)
+        self.btn_shop_tips = Button(cx - 180, 290, 360, 48, "TIPS +20% (40 coins)", font=self.font_sm)
+        self.btn_shop_speed = Button(cx - 180, 350, 360, 48, "CHEF SPEED +15% (35 coins)", font=self.font_sm)
+        self.btn_shop_next = Button(cx - 110, 430, 220, 50, "CONTINUE", font=self.font_md)
+        self.btn_restart = Button(cx - 110, 350, 220, 50, "RESTART", font=self.font_md)
 
     def reset_game(self):
         self.score = 0
@@ -180,12 +223,6 @@ class Game:
 
 
 
-class Game:
-    def __init__(self):
-        pygame.init()
-        pygame.mixer.init()
-        self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
-
 
     def try_serve_burger(self):
         if self.burger.empty:
@@ -238,8 +275,9 @@ class Game:
                 self.customers.append(new_customer)
 
             for c in self.customers:
+                was_waiting = c.state == "waiting"
                 c.update(dt)
-                if c.state == "waiting" and c.patience <= 0 and not c.leaving:
+                if was_waiting and c.state == "leaving" and c.patience <= 0:
                     c.leaving = True
                     c.state = "leaving"
                     self.hearts -= 1
@@ -407,18 +445,16 @@ class Game:
         self.btn_menu.draw(self.screen)
 
 
+KEY_MAP = {
+    pygame.K_1: "1",
+    pygame.K_2: "2",
+    pygame.K_3: "3",
+    pygame.K_4: "4",
+    pygame.K_5: "5",
+    pygame.K_6: "6",
+}
+
+
 if __name__ == "__main__":
     game = Game()
     game.run()
-
-
-
-
-KEY_MAP = {
-    pygame.K_1: "bun_bottom",
-    pygame.K_2: "patty",
-    pygame.K_3: "cheese",
-    pygame.K_4: "lettuce",
-    pygame.K_5: "tomato",
-    pygame.K_6: "bun_top",
-}
