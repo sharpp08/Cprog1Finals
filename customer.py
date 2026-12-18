@@ -27,6 +27,7 @@ class Customer:
         self.patience_max = base_patience * patience_bonus
         self.patience = self.patience_max
         self.max_ingredients = max_ingredients
+        self.level = level
 
         self.state = "walking"        # walking -> waiting -> leaving -> gone
         self.order = None             # assigned on arrival
@@ -48,7 +49,7 @@ class Customer:
                 if self.x >= self.slot_x:
                     self.x = self.slot_x
                     self.state = "waiting"
-                    self.order = Order(1, self.max_ingredients)
+                    self.order = Order(self.level, self.max_ingredients)
             elif self.leaving:
                 self.x -= speed * dt
                 if self.x <= -self.surface.get_width() - 10:
