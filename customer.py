@@ -86,19 +86,28 @@ class Customer:
         bar = self.assets.load("ui_progress_bar")
         bw, bh = bar.get_size()
         bar_x = cx - bw // 2
-        # mask off the depleted part: blit bar then fill depleted area with red
-        ratio = self.patience / self.patience_max
-        screen.blit(bar, (bar_x, top - bh))
-        # turn the remaining tip red as patience drains
-        if ratio < 0.35:
-            overlay = pygame.Surface(bar.get_size(), pygame.SRCALPHA)
-            pygame.draw.rect(overlay, (200, 40, 40, 90), overlay.get_rect())
-            screen.blit(overlay, (bar_x, top - bh))
-        # shrink marker: dim the lost portion
-        lost_x = bar_x + int(bw * ratio)
-        dim = pygame.Surface((bw - int(bw * ratio), bh), pygame.SRCALPHA)
-        dim.fill((40, 40, 40, 130))
-        screen.blit(dim, (lost_x, top - bh))
+        bar_y = top - bh - 6
+        
+        ratio = max(0.0, min(1.0, self.patience / self.patience_max))
+        
+        # Background track
+        track_rect = pygame.Rect(bar_x, bar_y, bw, bh)
+        pygame.draw.rect(screen, (30, 30, 40), track_rect, border_radius=6)
+        
+        # Fill bar (green -> yellow -> red)
+        fill_width = int(bw * ratio)
+        if fill_width > 0:
+            fill_color = (60, 200, 90) if ratio > 0.4 else (220, 180, 50) if ratio > 0.2 else (230, 50, 50)
+            fill_rect = pygame.Rect(bar_x, bar_y, fill_width, bh)
+            pygame.draw.rect(screen, fill_color, fill_rect, border_radius=6)
+            
+        pygame.draw.rect(screen, (255, 255, 255), track_rect, width=1, border_radius=6)
+
+        # Precise numerical countdown text above bar
+        font = pygame.font.SysFont("Arial", 14, bold=True)
+        time_text = f"{int(max(0, self.patience))}s"
+        txt_surf = font.render(time_text, True, (255, 255, 255) if ratio > 0.2 else (255, 100, 100))
+        screen.blit(txt_surf, (cx - txt_surf.get_width() // 2, bar_y - 18))
 
     def _draw_order(self, screen, cx, top):
         # Professional Restaurant Order Card with border, shadow, and icon sequence
