@@ -96,16 +96,25 @@ class Customer:
         screen.blit(dim, (lost_x, top - bh))
 
     def _draw_order(self, screen, cx, top):
-        bubble = self.assets.load("ui_speech_bubble")
-        bw = max(14, 8 * len(self.order.ingredients))
-        bubble = pygame.transform.scale(bubble, (bw, int(bw * bubble.get_height() / bubble.get_width())))
-        bx = cx - bubble.get_width() // 2
-        screen.blit(bubble, (bx, top - 140))
-        # ingredient icons inside the bubble, in order
+        # Keep the complete order visible: the old 8px-per-item bubble was
+        # narrower than the ingredient icons, causing the order to spill out.
         icons = [self.assets.load(name) for name in self.order.ingredients]
-        icsize = 16
-        x = bx + 6
+        icon_size = 20
+        icon_gap = 4
+        padding = 12
+        bubble_width = max(112, padding * 2 + len(icons) * icon_size + max(0, len(icons) - 1) * icon_gap)
+        source = self.assets.load("ui_speech_bubble")
+        bubble_height = max(68, int(bubble_width * source.get_height() / source.get_width()))
+        bubble = pygame.transform.smoothscale(source, (bubble_width, bubble_height))
+        bx = int(cx - bubble_width // 2)
+        by = int(top - bubble_height - 12)
+        bx = max(8, min(bx, screen.get_width() - bubble_width - 8))
+        screen.blit(bubble, (bx, by))
+
+        content_width = len(icons) * icon_size + max(0, len(icons) - 1) * icon_gap
+        x = bx + (bubble_width - content_width) // 2
+        y = by + (bubble_height - icon_size) // 2 - 2
         for icon in icons:
-            s = pygame.transform.smoothscale(icon, (icsize, icsize))
-            screen.blit(s, (x, top - 140 + bubble.get_height() // 2 - icsize // 2))
-            x += icsize + 4
+            scaled = pygame.transform.smoothscale(icon, (icon_size, icon_size))
+            screen.blit(scaled, (x, y))
+            x += icon_size + icon_gap
