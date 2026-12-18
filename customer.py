@@ -5,7 +5,7 @@ and has a patience bar that shrinks over time.
 """
 
 import pygame
-from order import Order
+from order import Order, INGREDIENT_SPRITE
 
 CUSTOMER_SPRITES = [f"customer_{i}" for i in range(8)]
 
@@ -98,7 +98,7 @@ class Customer:
     def _draw_order(self, screen, cx, top):
         # Keep the complete order visible: the old 8px-per-item bubble was
         # narrower than the ingredient icons, causing the order to spill out.
-        icons = [self.assets.load(name) for name in self.order.ingredients]
+        icons = [self.assets.load(INGREDIENT_SPRITE[name]) for name in self.order.ingredients]
         icon_size = 20
         icon_gap = 4
         padding = 12

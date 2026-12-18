@@ -68,6 +68,7 @@ class AssetManager:
                     surface = None
 
         if surface is None:
+            print(f"[AssetManager] Missing sprite: {name!r} - using fallback rectangle")
             # Fallback colored rectangle (proportional to what the atlas says or size_hint)
             if entry and "size" in entry:
                 w, h = entry["size"]

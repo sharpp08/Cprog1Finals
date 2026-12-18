@@ -106,8 +106,8 @@ class Game:
             self.ingredient_buttons.append(
                 (key, Button(16 + index * 156, 578, 148, 48, label.replace(" (", " [").replace(")", "]"), font=self.font_sm))
             )
-        self.btn_serve = Button(744, 510, 200, 42, "SERVE  [ENTER]", font=self.font_sm)
-        self.btn_trash = Button(744, 558, 200, 38, "CLEAR  [BACKSPACE]", font=self.font_sm)
+        self.btn_serve = Button(560, 514, 190, 44, "SERVE  [ENTER]", font=self.font_sm)
+        self.btn_trash = Button(760, 514, 184, 44, "CLEAR  [BACKSPACE]", font=self.font_sm)
 
         self.btn_resume = Button(cx - 110, 300, 220, 50, "RESUME", font=self.font_md)
         self.btn_menu = Button(cx - 110, 365, 220, 50, "MAIN MENU", font=self.font_md)
@@ -177,7 +177,8 @@ class Game:
                 elif event.key == pygame.K_RETURN:
                     self.try_serve_burger()
                 elif event.key == pygame.K_BACKSPACE:
-                    self.burger.undo()
+                    self.burger.clear()
+                    self.chef.grab_ingredient()
                 elif event.key == pygame.K_ESCAPE:
                     self.state = "paused"
 
@@ -271,7 +272,9 @@ class Game:
             if self.spawn_timer >= self.spawn_interval and len(active_customers) < max_customers:
                 self.spawn_timer = 0.0
                 slot_positions = (190, 450, 710)
-                slot_x = slot_positions[min(len(active_customers), len(slot_positions) - 1)]
+                taken = {c.slot_x for c in active_customers}
+                free_slots = [p for p in slot_positions if p not in taken]
+                slot_x = free_slots[0] if free_slots else slot_positions[-1]
                 new_customer = Customer(self.assets, slot_x, 455, self.level, self.upgrades["patience"], max_ingredients=4 + min(2, self.level))
                 self.customers.append(new_customer)
 
@@ -376,7 +379,7 @@ class Game:
         self.screen.blit(lvl_txt, (390, 18))
 
         for i in range(self.hearts):
-            self.screen.blit(heart_icon, (SCREEN_WIDTH - 120 - i * 32, 20))
+            self.screen.blit(heart_icon, (SCREEN_WIDTH - 148 - i * 32, 20))
 
         self.btn_pause.draw(self.screen)
 
@@ -448,22 +451,6 @@ class Game:
 
         self.btn_restart.draw(self.screen)
         self.btn_menu.draw(self.screen)
-
-    def run(self):
-        running = True
-        while running:
-            dt = self.clock.tick(FPS) / 1000.0
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    running = False
-                self.handle_event(event)
-
-            self.update(dt)
-            self.draw()
-
-        self.save_high_score()
-        pygame.quit()
-        sys.exit()
 
 
 KEY_MAP = {
