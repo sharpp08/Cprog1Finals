@@ -36,20 +36,21 @@ class SettingsMenu:
         elif self.btn_mute.handle_event(event):
             self.settings.set("muted", self.btn_mute.active)
         elif self.btn_fullscreen.handle_event(event):
-            # Keep the game's established 960x640 logical coordinate system.
-            # Do not use pygame.SCALED: on this Windows/SDL setup it can fail
-            # while creating the renderer during a live display-mode change.
+            # Switch only the physical display. The game keeps rendering to
+            # its fixed 960x640 logical canvas, which main.py scales to the
+            # actual monitor resolution every frame.
             requested_fullscreen = self.btn_fullscreen.active
             try:
-                flags = pygame.FULLSCREEN if requested_fullscreen else 0
-                new_screen = pygame.display.set_mode((self.sw, self.sh), flags)
-                main_game_instance.screen = new_screen
+                if requested_fullscreen:
+                    new_display = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+                else:
+                    new_display = pygame.display.set_mode((self.sw, self.sh), 0)
+                main_game_instance.display = new_display
                 self.settings.set("fullscreen", requested_fullscreen)
             except pygame.error as error:
                 print(f"Unable to change display mode: {error}")
-                # Restore a known-good windowed mode and keep the toggle in sync.
                 try:
-                    main_game_instance.screen = pygame.display.set_mode((self.sw, self.sh), 0)
+                    main_game_instance.display = pygame.display.set_mode((self.sw, self.sh), 0)
                 except pygame.error as fallback_error:
                     print(f"Unable to restore windowed display: {fallback_error}")
                 self.btn_fullscreen.active = False
