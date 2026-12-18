@@ -1,0 +1,388 @@
+"""
+main.py
+Complete playable 2D burger-assembly game in Python with pygame.
+Features menu, game loop, pause, shop, high scores, burger assembly, and chef/customer animations.
+"""
+
+import os
+import sys
+import json
+import random
+import pygame
+
+from asset_manager import AssetManager
+from burger import Burger
+from chef import Chef
+from customer import Customer
+from order import INGREDIENT_SPRITE, INGREDIENT_KEY
+from button import Button
+
+# ----------------- CONFIG & CONSTANTS -----------------
+SCREEN_WIDTH = 960
+SCREEN_HEIGHT = 640
+FPS = 60
+SAVE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "high_score.json")
+
+COLOR_BG = (40, 30, 20)
+COLOR_TEXT = (240, 230, 210)
+
+INGREDIENT_LIST = [
+    ("bun_bottom", "Bottom Bun (1)"),
+    ("patty", "Patty (2)"),
+    ("cheese", "Cheese (3)"),
+    ("lettuce", "Lettuce (4)"),
+    ("tomato", "Tomato (5)"),
+    ("bun_top", "Top Bun (6)"),
+]
+
+class Game:
+
+
+
+    def reset_game(self):
+        self.score = 0
+        self.coins = 20
+        self.hearts = 3
+        self.level = 1
+        self.upgrades = {"patience": 1.0, "tips": 1.0, "speed": 1.0}
+        self.customers = []
+        self.burger.clear()
+        self.spawn_timer = 0.0
+        self.spawn_interval = 5.0
+        self.bg_name = "bg_city"
+        self.exterior_bg = self.assets.load("restaurant_exterior")
+
+    def run(self):
+        running = True
+        while running:
+            dt = self.clock.tick(FPS) / 1000.0
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    running = False
+                self.handle_event(event)
+
+            self.update(dt)
+            self.draw()
+
+        self.save_high_score()
+        pygame.quit()
+        sys.exit()
+
+    def handle_event(self, event):
+        if self.state == "menu":
+            if self.btn_play.handle_event(event):
+                self.reset_game()
+                self.state = "playing"
+            elif self.btn_quit.handle_event(event):
+                pygame.quit()
+                sys.exit()
+
+        elif self.state == "playing":
+            if self.btn_pause.handle_event(event):
+                self.state = "paused"
+            elif self.btn_serve.handle_event(event):
+                self.try_serve_burger()
+            elif self.btn_trash.handle_event(event):
+                self.burger.clear()
+                self.chef.grab_ingredient()
+
+            for ing_key, btn in self.ingredient_buttons:
+                if btn.handle_event(event):
+                    if self.burger.add_from_key(ing_key):
+                        self.chef.grab_ingredient(ing_key)
+
+            if event.type == pygame.KEYDOWN:
+                if event.key in KEY_MAP:
+                    ing_key = KEY_MAP[event.key]
+                    if self.burger.add_from_key(ing_key):
+                        self.chef.grab_ingredient(ing_key)
+                elif event.key == pygame.K_RETURN:
+                    self.try_serve_burger()
+                elif event.key == pygame.K_BACKSPACE:
+                    self.burger.undo()
+                elif event.key == pygame.K_ESCAPE:
+                    self.state = "paused"
+
+        elif self.state == "paused":
+            if self.btn_resume.handle_event(event):
+                self.state = "playing"
+            elif self.btn_menu.handle_event(event):
+                self.state = "menu"
+            elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                self.state = "playing"
+
+        elif self.state == "shop":
+            if self.btn_shop_patience.handle_event(event):
+                if self.coins >= 30:
+                    self.coins -= 30
+                    self.upgrades["patience"] += 0.25
+            elif self.btn_shop_tips.handle_event(event):
+                if self.coins >= 40:
+                    self.coins -= 40
+                    self.upgrades["tips"] += 0.20
+            elif self.btn_shop_speed.handle_event(event):
+                if self.coins >= 35:
+                    self.coins -= 35
+                    self.upgrades["speed"] += 0.15
+                    self.chef.speed *= 1.15
+                    self.chef.run_speed *= 1.15
+            elif self.btn_shop_next.handle_event(event):
+                self.level += 1
+                if self.level == 2:
+                    self.bg_name = "bg_park"
+                elif self.level >= 3:
+                    self.bg_name = "bg_town"
+                self.customers = []
+                self.state = "playing"
+
+        elif self.state == "game_over":
+            if self.btn_restart.handle_event(event):
+                self.reset_game()
+                self.state = "playing"
+            elif self.btn_menu.handle_event(event):
+                self.state = "menu"
+
+
+
+class Game:
+    def __init__(self):
+        pygame.init()
+        pygame.mixer.init()
+        self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+
+
+    def try_serve_burger(self):
+        if self.burger.empty:
+            return
+
+        waiting_customer = next((c for c in self.customers if c.state == "waiting"), None)
+        if not waiting_customer:
+            return
+
+        served_stack = self.burger.serve_and_reset()
+        result = waiting_customer.order.score_against(served_stack)
+
+        if result == "correct":
+            pts = 100 * self.level
+            tip = int(20 * self.upgrades["tips"])
+            self.score += pts + tip
+            self.coins += 10 + int(5 * self.upgrades["tips"])
+            waiting_customer.leaving = True
+            waiting_customer.state = "leaving"
+            self.chef.serve(holding_burger=True)
+            self.chef.celebrate()
+            self.feedbacks.append(("ui_check", 1.2, waiting_customer.slot_x, waiting_customer.slot_y - 80))
+        elif result == "close":
+            pts = 40 * self.level
+            self.score += pts
+            self.coins += 5
+            waiting_customer.leaving = True
+            waiting_customer.state = "leaving"
+            self.chef.serve(holding_burger=True)
+            self.feedbacks.append(("ui_check", 1.2, waiting_customer.slot_x, waiting_customer.slot_y - 80))
+        else:
+            self.chef.get_dizzy()
+            self.hearts -= 1
+            self.feedbacks.append(("ui_x", 1.2, waiting_customer.slot_x, waiting_customer.slot_y - 80))
+            if self.hearts <= 0:
+                self.state = "game_over"
+                self.save_high_score()
+
+    def update(self, dt):
+        if self.state == "playing":
+            self.chef.update(dt)
+
+            self.spawn_timer += dt
+            max_customers = min(3, 1 + self.level)
+            active_customers = [c for c in self.customers if c.state != "gone"]
+            if self.spawn_timer >= self.spawn_interval and len(active_customers) < max_customers:
+                self.spawn_timer = 0.0
+                slot_x = 220 + len(active_customers) * 160
+                new_customer = Customer(self.assets, slot_x, 480, self.level, self.upgrades["patience"], max_ingredients=4 + min(2, self.level))
+                self.customers.append(new_customer)
+
+            for c in self.customers:
+                c.update(dt)
+                if c.state == "waiting" and c.patience <= 0 and not c.leaving:
+                    c.leaving = True
+                    c.state = "leaving"
+                    self.hearts -= 1
+                    self.feedbacks.append(("ui_x", 1.2, c.slot_x, c.slot_y - 80))
+                    self.chef.get_dizzy()
+                    if self.hearts <= 0:
+                        self.state = "game_over"
+                        self.save_high_score()
+
+            self.customers = [c for c in self.customers if c.state != "gone"]
+
+            if self.score >= self.level * 500:
+                self.state = "shop"
+
+        for fb in list(self.feedbacks):
+            icon_name, timer, fx, fy = fb
+            timer -= dt
+            if timer <= 0:
+                self.feedbacks.remove(fb)
+            else:
+                self.feedbacks[self.feedbacks.index(fb)] = (icon_name, timer, fx, fy)
+
+
+    def draw(self):
+        self.screen.fill(COLOR_BG)
+
+        if self.state == "menu":
+            self.draw_menu()
+        elif self.state in ("playing", "paused"):
+            self.draw_game()
+            if self.state == "paused":
+                self.draw_pause_overlay()
+        elif self.state == "shop":
+            self.draw_shop()
+        elif self.state == "game_over":
+            self.draw_game_over()
+
+        pygame.display.flip()
+
+    def draw_menu(self):
+        bg = self.assets.load("restaurant_exterior")
+        bg = pygame.transform.smoothscale(bg, (SCREEN_WIDTH, SCREEN_HEIGHT))
+        self.screen.blit(bg, (0, 0))
+
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((20, 20, 30, 160))
+        self.screen.blit(overlay, (0, 0))
+
+        title = self.font_lg.render("BURGER-ASSEMBLY MASTER", True, (255, 220, 100))
+        self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 140))
+
+        hs_txt = self.font_md.render(f"High Score: {self.high_score}", True, (240, 240, 240))
+        self.screen.blit(hs_txt, (SCREEN_WIDTH // 2 - hs_txt.get_width() // 2, 210))
+
+        self.btn_play.draw(self.screen)
+        self.btn_quit.draw(self.screen)
+
+    def draw_game(self):
+        bg_img = self.assets.load(self.bg_name)
+        bg_img = pygame.transform.smoothscale(bg_img, (SCREEN_WIDTH, 300))
+        self.screen.blit(bg_img, (0, 0))
+
+        interior = self.assets.load("restaurant_interior")
+        interior = pygame.transform.smoothscale(interior, (SCREEN_WIDTH, 360))
+        self.screen.blit(interior, (0, 280))
+
+        for c in self.customers:
+            c.draw(self.screen, show_order_bubble=True, ui=None)
+
+        self.chef.draw(self.screen)
+
+        for icon_name, timer, fx, fy in self.feedbacks:
+            ic = self.assets.load(icon_name)
+            ic = pygame.transform.smoothscale(ic, (36, 36))
+            self.screen.blit(ic, (int(fx - 18), int(fy - int(1.2 - timer) * 20)))
+
+        hud_bg = pygame.Surface((SCREEN_WIDTH, 65), pygame.SRCALPHA)
+        hud_bg.fill((30, 20, 10, 220))
+        self.screen.blit(hud_bg, (0, 0))
+
+        coin_icon = pygame.transform.smoothscale(self.assets.load("ui_coin"), (24, 24))
+        heart_icon = pygame.transform.smoothscale(self.assets.load("ui_heart"), (24, 24))
+        star_icon = pygame.transform.smoothscale(self.assets.load("ui_star"), (24, 24))
+
+        self.screen.blit(coin_icon, (20, 20))
+        c_txt = self.font_md.render(str(self.coins), True, (255, 220, 100))
+        self.screen.blit(c_txt, (52, 18))
+
+        self.screen.blit(star_icon, (140, 20))
+        s_txt = self.font_md.render(f"Score: {self.score}", True, (240, 240, 240))
+        self.screen.blit(s_txt, (172, 18))
+
+        lvl_txt = self.font_md.render(f"Lvl {self.level}", True, (100, 220, 250))
+        self.screen.blit(lvl_txt, (350, 18))
+
+        for i in range(self.hearts):
+            self.screen.blit(heart_icon, (SCREEN_WIDTH - 120 - i * 32, 20))
+
+        self.btn_pause.draw(self.screen)
+
+        panel = pygame.Surface((SCREEN_WIDTH, 110), pygame.SRCALPHA)
+        panel.fill((40, 30, 20, 230))
+        self.screen.blit(panel, (0, 530))
+
+        stack_x = 20
+        stack_y = 545
+        for ing in self.burger.list():
+            icon_name = INGREDIENT_SPRITE.get(ing)
+            if icon_name:
+                ic = self.assets.load(icon_name)
+                ic = pygame.transform.smoothscale(ic, (32, 32))
+                self.screen.blit(ic, (stack_x, stack_y))
+                stack_x += 36
+
+        for ing_key, btn in self.ingredient_buttons:
+            btn.draw(self.screen)
+
+        self.btn_serve.draw(self.screen)
+        self.btn_trash.draw(self.screen)
+
+    def draw_pause_overlay(self):
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 180))
+        self.screen.blit(overlay, (0, 0))
+
+        title = self.font_lg.render("PAUSED", True, (255, 220, 100))
+        self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 180))
+
+        self.btn_resume.draw(self.screen)
+        self.btn_menu.draw(self.screen)
+
+    def draw_shop(self):
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((20, 25, 35, 240))
+        self.screen.blit(overlay, (0, 0))
+
+        title = self.font_lg.render("UPGRADE SHOP", True, (255, 220, 100))
+        self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 100))
+
+        coin_icon = pygame.transform.smoothscale(self.assets.load("ui_coin"), (24, 24))
+        self.screen.blit(coin_icon, (SCREEN_WIDTH // 2 - 60, 155))
+        c_txt = self.font_md.render(f"Coins: {self.coins}", True, (255, 220, 100))
+        self.screen.blit(c_txt, (SCREEN_WIDTH // 2 - 28, 153))
+
+        self.btn_shop_patience.draw(self.screen)
+        self.btn_shop_tips.draw(self.screen)
+        self.btn_shop_speed.draw(self.screen)
+        self.btn_shop_next.draw(self.screen)
+
+    def draw_game_over(self):
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((40, 10, 10, 220))
+        self.screen.blit(overlay, (0, 0))
+
+        title = self.font_lg.render("GAME OVER", True, (255, 100, 100))
+        self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 160))
+
+        score_txt = self.font_md.render(f"Final Score: {self.score}", True, (240, 240, 240))
+        self.screen.blit(score_txt, (SCREEN_WIDTH // 2 - score_txt.get_width() // 2, 230))
+
+        hs_txt = self.font_md.render(f"High Score: {max(self.high_score, self.score)}", True, (255, 220, 100))
+        self.screen.blit(hs_txt, (SCREEN_WIDTH // 2 - hs_txt.get_width() // 2, 280))
+
+        self.btn_restart.draw(self.screen)
+        self.btn_menu.draw(self.screen)
+
+
+if __name__ == "__main__":
+    game = Game()
+    game.run()
+
+
+
+
+KEY_MAP = {
+    pygame.K_1: "bun_bottom",
+    pygame.K_2: "patty",
+    pygame.K_3: "cheese",
+    pygame.K_4: "lettuce",
+    pygame.K_5: "tomato",
+    pygame.K_6: "bun_top",
+}

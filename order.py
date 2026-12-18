@@ -23,6 +23,8 @@ INGREDIENT_SPRITE = {
     "lettuce": "food_lettuce",
     "tomato": "food_tomato",
 }
+INGREDIENT_NAMES = list(INGREDIENT_SPRITE.keys())
+
 
 INGREDIENT_KEY = {  # number-key shortcuts
     "1": "bun_bottom", "2": "patty", "3": "cheese",
