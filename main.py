@@ -444,9 +444,6 @@ class Game:
         title = title_font.render("BURGER-ASSEMBLY MASTER", True, (255, 225, 115))
         self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 330))
 
-        hs_txt = self.font_md.render(f" HIGH SCORE: {self.high_score} ", True, (255, 255, 255))
-        self.screen.blit(hs_txt, (SCREEN_WIDTH // 2 - hs_txt.get_width() // 2, 382))
-
         self.btn_play.draw(self.screen)
         self.btn_settings.draw(self.screen)
         self.btn_quit.draw(self.screen)
