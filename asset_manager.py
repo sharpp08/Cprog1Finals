@@ -43,6 +43,19 @@ class AssetManager:
         if name in self.cache:
             return self.cache[name]
 
+        # Special check for root bg.webp asset
+        if name == "bg.webp":
+            path = os.path.join(ROOT, "assets", "bg.webp")
+            if os.path.exists(path):
+                try:
+                    surface = pygame.image.load(path)
+                    if pygame.display.get_surface() is not None:
+                        surface = surface.convert_alpha()
+                    self.cache[name] = surface
+                    return surface
+                except Exception:
+                    pass
+
         entry = self.atlas.get(name)
         surface = None
         if entry:

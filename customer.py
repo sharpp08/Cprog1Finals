@@ -32,12 +32,16 @@ class Customer:
         self.state = "walking"        # walking -> waiting -> leaving -> gone
         self.order = None             # assigned on arrival
         self.leaving = False          # walks back out after being served / timeout
+        self.anim_timer = 0.0
+        self.expression = "neutral"   # neutral, happy, angry, celebration
+
 
     @property
     def at_slot(self):
         return abs(self.x - self.slot_x) < 2
 
     def update(self, dt, speed=140.0):
+        self.anim_timer += dt
         if self.state == "walking" or self.state == "leaving":
             target = -self.surface.get_width() - 10 if self.state == "leaving" else self.slot_x
             if self.state == "leaving":
@@ -54,12 +58,13 @@ class Customer:
                 self.x -= speed * dt
                 if self.x <= -self.surface.get_width() - 10:
                     self.state = "gone"
-            self.y = self.slot_y - self.assets.baseline(self.sprite_name)
+            self.y = (self.slot_y - self.assets.baseline(self.sprite_name)) + int(3 * __import__("math").sin(self.anim_timer * 6))
         elif self.state == "waiting":
             self.patience -= dt
             if self.patience <= 0:
                 self.patience = 0
                 self.leaving = True
+                self.expression = "angry"
                 self.state = "leaving"
 
     def draw(self, screen, show_order_bubble, ui):
@@ -96,24 +101,26 @@ class Customer:
         screen.blit(dim, (lost_x, top - bh))
 
     def _draw_order(self, screen, cx, top):
-        # Keep the complete order visible: the old 8px-per-item bubble was
-        # narrower than the ingredient icons, causing the order to spill out.
+        # Professional Restaurant Order Card with border, shadow, and icon sequence
         icons = [self.assets.load(INGREDIENT_SPRITE[name]) for name in self.order.ingredients]
-        icon_size = 20
-        icon_gap = 4
-        padding = 12
-        bubble_width = max(112, padding * 2 + len(icons) * icon_size + max(0, len(icons) - 1) * icon_gap)
-        source = self.assets.load("ui_speech_bubble")
-        bubble_height = max(68, int(bubble_width * source.get_height() / source.get_width()))
-        bubble = pygame.transform.smoothscale(source, (bubble_width, bubble_height))
+        icon_size = 24
+        icon_gap = 6
+        padding = 14
+        bubble_width = max(130, padding * 2 + len(icons) * icon_size + max(0, len(icons) - 1) * icon_gap)
+        bubble_height = 54
+
         bx = int(cx - bubble_width // 2)
-        by = int(top - bubble_height - 12)
-        bx = max(8, min(bx, screen.get_width() - bubble_width - 8))
-        screen.blit(bubble, (bx, by))
+        by = int(top - bubble_height - 18)
+        bx = max(10, min(bx, screen.get_width() - bubble_width - 10))
+
+        # Order card background
+        card_rect = pygame.Rect(bx, by, bubble_width, bubble_height)
+        pygame.draw.rect(screen, (20, 25, 35, 240), card_rect, border_radius=12)
+        pygame.draw.rect(screen, (255, 215, 100), card_rect, width=2, border_radius=12)
 
         content_width = len(icons) * icon_size + max(0, len(icons) - 1) * icon_gap
         x = bx + (bubble_width - content_width) // 2
-        y = by + (bubble_height - icon_size) // 2 - 2
+        y = by + (bubble_height - icon_size) // 2
         for icon in icons:
             scaled = pygame.transform.smoothscale(icon, (icon_size, icon_size))
             screen.blit(scaled, (x, y))

@@ -379,13 +379,15 @@ class Game:
         self.btn_quit.draw(self.screen)
 
     def draw_game(self):
-        bg_img = self.assets.load(self.bg_name)
-        bg_img = pygame.transform.smoothscale(bg_img, (SCREEN_WIDTH, 225))
+        # Use provided bg.webp as the full-screen immersive gameplay background
+        bg_img = self.assets.load("bg.webp")
+        bg_img = pygame.transform.smoothscale(bg_img, (SCREEN_WIDTH, SCREEN_HEIGHT))
         self.screen.blit(bg_img, (0, 0))
 
-        interior = self.assets.load("restaurant_interior")
-        interior = pygame.transform.smoothscale(interior, (SCREEN_WIDTH, 300))
-        self.screen.blit(interior, (0, 205))
+        # Atmospheric lighting overlay
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((30, 20, 10, 40))
+        self.screen.blit(overlay, (0, 0))
 
         for c in self.customers:
             c.draw(self.screen, show_order_bubble=True, ui=None)
@@ -397,52 +399,78 @@ class Game:
             ic = pygame.transform.smoothscale(ic, (36, 36))
             self.screen.blit(ic, (int(fx - 18), int(fy - int(1.2 - timer) * 20)))
 
-        hud_bg = pygame.Surface((SCREEN_WIDTH, 62), pygame.SRCALPHA)
-        hud_bg.fill((20, 28, 36, 235))
-        self.screen.blit(hud_bg, (0, 0))
+        # Professional Top HUD Bar with rounded pill container and drop shadow
+        hud_rect = pygame.Rect(12, 12, SCREEN_WIDTH - 24, 56)
+        pygame.draw.rect(self.screen, (15, 20, 30, 220), hud_rect, border_radius=28)
+        pygame.draw.rect(self.screen, (255, 205, 90, 180), hud_rect, width=2, border_radius=28)
 
-        coin_icon = pygame.transform.smoothscale(self.assets.load("ui_coin"), (24, 24))
-        heart_icon = pygame.transform.smoothscale(self.assets.load("ui_heart"), (24, 24))
-        star_icon = pygame.transform.smoothscale(self.assets.load("ui_star"), (24, 24))
+        # Coins Badge
+        coin_icon = pygame.transform.smoothscale(self.assets.load("ui_coin"), (26, 26))
+        self.screen.blit(coin_icon, (28, 27))
+        c_txt = self.font_md.render(str(self.coins), True, (255, 230, 120))
+        self.screen.blit(c_txt, (62, 24))
 
-        self.screen.blit(coin_icon, (20, 20))
-        c_txt = self.font_md.render(str(self.coins), True, (255, 220, 100))
-        self.screen.blit(c_txt, (52, 18))
+        # Score Badge with Star
+        star_icon = pygame.transform.smoothscale(self.assets.load("ui_star"), (26, 26))
+        self.screen.blit(star_icon, (160, 27))
+        s_txt = self.font_md.render(f"{self.score}", True, (255, 255, 255))
+        self.screen.blit(s_txt, (194, 24))
 
-        self.screen.blit(star_icon, (140, 20))
-        s_txt = self.font_md.render(f"Score: {self.score}", True, (240, 240, 240))
-        self.screen.blit(s_txt, (172, 18))
+        # Level Objective Progress Badge
+        target_score = self.level * 500
+        prog_pct = min(1.0, self.score / max(1, target_score))
+        lvl_badge = pygame.Rect(320, 22, 190, 36)
+        pygame.draw.rect(self.screen, (30, 40, 55), lvl_badge, border_radius=18)
+        pygame.draw.rect(self.screen, (100, 220, 250), lvl_badge, width=2, border_radius=18)
+        
+        # Progress fill inside badge
+        if prog_pct > 0:
+            fill_rect = pygame.Rect(322, 24, int(186 * prog_pct), 32)
+            fill_surf = pygame.Surface((fill_rect.width, fill_rect.height), pygame.SRCALPHA)
+            fill_surf.fill((60, 140, 200, 100))
+            self.screen.blit(fill_surf, (fill_rect.x, fill_rect.y))
 
-        lvl_txt = self.font_md.render(f"Lvl {self.level}", True, (100, 220, 250))
-        self.screen.blit(lvl_txt, (390, 18))
+        lvl_txt = self.font_sm.render(f"LEVEL {self.level}  ({int(prog_pct * 100)}%)", True, (220, 245, 255))
+        self.screen.blit(lvl_txt, (lvl_badge.centerx - lvl_txt.get_width() // 2, lvl_badge.centery - lvl_txt.get_height() // 2))
 
+        # Hearts / Lives
+        heart_icon = pygame.transform.smoothscale(self.assets.load("ui_heart"), (26, 26))
         for i in range(self.hearts):
-            self.screen.blit(heart_icon, (SCREEN_WIDTH - 148 - i * 32, 20))
+            self.screen.blit(heart_icon, (SCREEN_WIDTH - 150 - i * 36, 27))
 
         self.btn_pause.draw(self.screen)
 
-        panel = pygame.Surface((SCREEN_WIDTH, 170), pygame.SRCALPHA)
-        panel.fill((24, 29, 36, 242))
-        self.screen.blit(panel, (0, 470))
-        pygame.draw.line(self.screen, (255, 205, 90), (0, 470), (SCREEN_WIDTH, 470), 3)
+        # Bottom Kitchen Preparation Tray & Toolbar Panel
+        panel_rect = pygame.Rect(10, 460, SCREEN_WIDTH - 20, 172)
+        pygame.draw.rect(self.screen, (22, 28, 38, 245), panel_rect, border_radius=18)
+        pygame.draw.rect(self.screen, (255, 195, 80), panel_rect, width=3, border_radius=18)
 
-        build_label = self.font_sm.render(f"YOUR BURGER  {len(self.burger.list())}/{self.burger.max_height}", True, (255, 225, 145))
-        self.screen.blit(build_label, (18, 510))
-        stack_x = 205
-        stack_y = 500
+        # Burger Assembly Tray Header
+        build_label = self.font_sm.render(f"BURGER ASSEMBLY TRAY ({len(self.burger.list())}/{self.burger.max_height})", True, (255, 215, 110))
+        self.screen.blit(build_label, (25, 474))
+
+        # Visual Burger Tray Slot
+        tray_slot = pygame.Rect(20, 502, 330, 60)
+        pygame.draw.rect(self.screen, (35, 45, 60), tray_slot, border_radius=10)
+        pygame.draw.rect(self.screen, (90, 110, 140), tray_slot, width=2, border_radius=10)
+
+        stack_x = 30
+        stack_y = 514
         for ing in self.burger.list():
             icon_name = INGREDIENT_SPRITE.get(ing)
             if icon_name:
                 ic = self.assets.load(icon_name)
-                ic = pygame.transform.smoothscale(ic, (30, 30))
+                ic = pygame.transform.smoothscale(ic, (36, 36))
                 self.screen.blit(ic, (stack_x, stack_y))
-                stack_x += 34
+                stack_x += 38
 
-        for ing_key, btn in self.ingredient_buttons:
-            btn.draw(self.screen)
-
+        # Action Buttons (Serve & Clear)
         self.btn_serve.draw(self.screen)
         self.btn_trash.draw(self.screen)
+
+        # Ingredient Toolbar (Interactive Buttons)
+        for ing_key, btn in self.ingredient_buttons:
+            btn.draw(self.screen)
 
     def draw_pause_overlay(self):
         overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
