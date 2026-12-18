@@ -43,4 +43,10 @@ class Button:
 
         if self.label and self.font:
             txt = self.font.render(self.label, True, (50, 30, 10))
-            screen.blit(txt, (text_x, fill.y + (fill.h - txt.get_height()) // 2))
+            max_width = max(8, fill.w - (text_x - fill.x) - 12)
+            if txt.get_width() > max_width:
+                fitted_size = max(12, int(self.font.get_height() * max_width / txt.get_width()))
+                fitted_font = pygame.font.SysFont("Arial", fitted_size, bold=True)
+                txt = fitted_font.render(self.label, True, (50, 30, 10))
+            tx = fill.centerx - txt.get_width() // 2
+            screen.blit(txt, (tx, fill.y + (fill.h - txt.get_height()) // 2))
