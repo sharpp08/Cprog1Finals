@@ -15,6 +15,7 @@ import random
 import sys
 
 import pygame
+from PIL import Image, ImageFilter
 
 from asset_manager import AssetManager
 from burger import Burger
@@ -66,6 +67,11 @@ CONTROLS_HINT = ("1-6 add ingredient   ENTER serve   BACKSPACE clear   "
 class Game:
     def __init__(self):
         pygame.init()
+        # Audio is optional; allow startup when no audio device is available.
+        try:
+            pygame.mixer.init()
+        except pygame.error:
+            pass
         self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
         pygame.display.set_caption("Burger-Assembly Master")
         self.view = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))   # everything draws here (screen shake)
@@ -238,8 +244,8 @@ class Game:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
-                elif not self.handle_event(event):
-                    running = False
+                self.handle_event(event)
+
             self.update(dt)
             self.draw()
         self.save_high_score()
@@ -527,46 +533,39 @@ class Game:
                 self.draw_game_over()
         self.fx.draw_overlay(s)
 
-        self.screen.fill((0, 0, 0))
-        self.screen.blit(s, self.fx.offset())
         pygame.display.flip()
 
-    def _text_center(self, surf, y, font, text, color):
-        img = font.render(text, True, color)
-        surf.blit(img, (SCREEN_WIDTH // 2 - img.get_width() // 2, y))
-
     def draw_menu(self):
-        s = self.view
-        s.blit(self.assets.stretched("restaurant_exterior", SCREEN_WIDTH, SCREEN_HEIGHT), (0, 0))
-        s.blit(self._overlay((20, 20, 30, 150)), (0, 0))
+        bg = self.assets.load("restaurant_exterior")
+        bg = pygame.transform.smoothscale(bg, (SCREEN_WIDTH, SCREEN_HEIGHT))
+        self.screen.blit(bg, (0, 0))
 
-        for it in self.menu_items:
-            x = (it["x"] + self.t * it["v"]) % (SCREEN_WIDTH + 160) - 80
-            y = it["y"] + math.sin(self.t * 1.6 + it["phase"]) * 14
-            s.blit(self.assets.fit(it["sprite"], it["size"], it["size"]), (int(x), int(y)))
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((20, 20, 30, 160))
+        self.screen.blit(overlay, (0, 0))
 
-        pulse = 1.0 + 0.03 * math.sin(self.t * 2.2)
-        title = pygame.transform.smoothscale(
-            self.title_surf, (int(self.title_surf.get_width() * pulse), int(self.title_surf.get_height() * pulse)))
-        s.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 318 - title.get_height() // 2 + 20))
+        title_font = pygame.font.SysFont("Arial", 30, bold=True)
+        title = title_font.render("BURGER-ASSEMBLY MASTER", True, (255, 225, 115))
+        self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 330))
 
-        self._text_center(s, 372, self.font_md, f"HIGH SCORE: {self.high_score}", (255, 255, 255))
-        self.btn_play.draw(s)
-        self.btn_quit.draw(s)
-        self._text_center(s, 596, self.font_xs, CONTROLS_HINT, (225, 220, 205))
+        hs_txt = self.font_md.render(f" HIGH SCORE: {self.high_score} ", True, (255, 255, 255))
+        self.screen.blit(hs_txt, (SCREEN_WIDTH // 2 - hs_txt.get_width() // 2, 382))
 
-    def _pill(self, rect):
-        pill = pygame.Surface(rect.size, pygame.SRCALPHA)
-        pygame.draw.rect(pill, (8, 12, 18, 150), pill.get_rect(), border_radius=rect.h // 2)
-        self.view.blit(pill, rect.topleft)
+        self.btn_play.draw(self.screen)
+        self.btn_settings.draw(self.screen)
+        self.btn_quit.draw(self.screen)
 
     def draw_game(self):
-        s = self.view
-        s.blit(self.assets.stretched(self.bg_name, SCREEN_WIDTH, 225), (0, 0))
-        s.blit(self.assets.stretched("restaurant_interior", SCREEN_WIDTH, 300), (0, 205))
+        # Use provided bg.webp as the full-screen immersive gameplay background
+        bg_img = self.assets.load("bg.webp")
+        bg_img = pygame.transform.smoothscale(bg_img, (SCREEN_WIDTH, SCREEN_HEIGHT))
+        self.screen.blit(bg_img, (0, 0))
 
-        target = self.target_customer() if self.state == "playing" else None
-        built = self.burger.list()
+        # Atmospheric lighting overlay
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((30, 20, 10, 40))
+        self.screen.blit(overlay, (0, 0))
+
         for c in self.customers:
             c.draw(s, selected=(c is target), built=built if c is target else None)
         self.chef.draw(s)
