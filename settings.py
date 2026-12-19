@@ -6,7 +6,7 @@ SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settin
 
 DEFAULT_SETTINGS = {
     "master_volume": 1.0,
-    "music_volume": 0.8,
+    "music_volume": 0.35,
     "sfx_volume": 1.0,
     "muted": False,
     "fullscreen": False,
@@ -48,16 +48,11 @@ class Settings:
         self.apply()
 
     def apply(self):
-        # Apply audio volumes
-        master = 0.0 if self.data["muted"] else self.data["master_volume"]
-        music = self.data["music_volume"] * master
-        sfx = self.data["sfx_volume"] * master
-        try:
-            pygame.mixer.music.set_volume(music)
-        except Exception:
-            pass
+        # Apply audio volumes handled externally or via callbacks
+        pass
 
 class ToggleButton:
+
     def __init__(self, x, y, w, h, label, active, font):
         self.rect = pygame.Rect(x, y, w, h)
         self.label = label

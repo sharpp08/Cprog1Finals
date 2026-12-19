@@ -1,13 +1,98 @@
 """
 sound.py
-Tiny synthesized sound effects (no audio files needed). Everything is wrapped
-so the game still runs silently when no audio device is available.
+Tiny synthesized sound effects and background music management. Everything is wrapped
+so the game still runs silently when no audio device or audio file is available.
 """
 
 import array
 import math
+import os
 
 import pygame
+
+
+class Music:
+    def __init__(self, volume=0.35):
+        self.enabled = True
+        self.volume = volume
+        self.user_volume = volume
+        self.ducked = False
+        self.loaded = False
+        self.path = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "assets",
+            "Arcade Jazz Loop.mp3"
+        )
+        try:
+            if not pygame.mixer.get_init():
+                pygame.mixer.init()
+        except Exception:
+            pass
+
+    def start(self):
+        if not self.enabled:
+            return
+        try:
+            if not pygame.mixer.get_init():
+                pygame.mixer.init()
+            if not self.loaded:
+                if os.path.exists(self.path):
+                    pygame.mixer.music.load(self.path)
+                    self.loaded = True
+                else:
+                    print(f"[Music] Warning: Background music file not found at {self.path}")
+                    return
+            if not pygame.mixer.music.get_busy():
+                pygame.mixer.music.play(loops=-1, fade_ms=1000)
+            self.apply_volume()
+        except (pygame.error, FileNotFoundError, Exception) as e:
+            print(f"[Music] Warning: Could not start background music: {e}")
+
+    def stop(self, fade_ms=800):
+        try:
+            if pygame.mixer.get_init():
+                pygame.mixer.music.fadeout(fade_ms)
+        except Exception:
+            pass
+
+    def set_volume(self, v):
+        self.user_volume = max(0.0, min(1.0, v))
+        self.volume = self.user_volume
+        self.apply_volume()
+
+    def set_enabled(self, flag):
+        self.enabled = flag
+        self.apply_volume()
+        if not flag:
+            try:
+                if pygame.mixer.get_init():
+                    pygame.mixer.music.set_volume(0.0)
+            except Exception:
+                pass
+        else:
+            self.start()
+
+    def duck(self):
+        if not self.ducked:
+            self.ducked = True
+            self.apply_volume()
+
+    def unduck(self):
+        if self.ducked:
+            self.ducked = False
+            self.apply_volume()
+
+    def apply_volume(self):
+        try:
+            if not pygame.mixer.get_init():
+                return
+            if not self.enabled:
+                pygame.mixer.music.set_volume(0.0)
+                return
+            vol = self.user_volume * (0.4 if self.ducked else 1.0)
+            pygame.mixer.music.set_volume(vol)
+        except Exception:
+            pass
 
 
 class Sfx:
@@ -72,3 +157,4 @@ class Sfx:
     def toggle(self):
         self.enabled = not self.enabled
         return self.enabled
+
