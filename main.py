@@ -129,8 +129,11 @@ class Game:
     # ----------------- setup -----------------
     def setup_buttons(self):
         cx = SCREEN_WIDTH // 2
-        self.btn_play = Button(cx - 140, 430, 280, 58, "PLAY", font=self.font_lg)
-        self.btn_quit = Button(cx - 140, 505, 280, 58, "QUIT", font=self.font_lg)
+        self.btn_play = Button(cx - 140, 408, 280, 54, "PLAY", font=self.font_lg)
+        self.btn_settings = Button(cx - 140, 470, 280, 54, "SETTINGS", font=self.font_lg)
+        self.btn_quit = Button(cx - 140, 532, 280, 54, "QUIT", font=self.font_lg)
+        self.btn_sound = Button(cx - 160, 250, 320, 54, "", font=self.font_md)
+        self.btn_settings_back = Button(cx - 110, 420, 220, 50, "BACK", font=self.font_md)
         self.btn_pause = Button(SCREEN_WIDTH - 112, 8, 92, 46, "PAUSE", font=self.font_sm)
 
         self.ingredient_buttons = []
@@ -244,7 +247,8 @@ class Game:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
-                self.handle_event(event)
+                elif not self.handle_event(event):
+                    running = False
 
             self.update(dt)
             self.draw()
@@ -263,8 +267,18 @@ class Game:
                 self.sfx.play("click")
                 self.reset_game()
                 self.state = "playing"
+            elif self.btn_settings.handle_event(event):
+                self.sfx.play("click")
+                self.state = "settings"
             elif self.btn_quit.handle_event(event):
                 return False
+
+        elif self.state == "settings":
+            if self.btn_sound.handle_event(event):
+                self.sfx.toggle()
+                self.sfx.play("click")
+            elif self.btn_settings_back.handle_event(event) or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
+                self.state = "menu"
 
         elif self.state == "playing":
             self._handle_playing(event)
@@ -523,6 +537,8 @@ class Game:
         s.fill(COLOR_BG)
         if self.state == "menu":
             self.draw_menu()
+        elif self.state == "settings":
+            self.draw_settings()
         else:
             self.draw_game()
             if self.state == "paused":
@@ -533,39 +549,81 @@ class Game:
                 self.draw_game_over()
         self.fx.draw_overlay(s)
 
+        self.screen.fill((0, 0, 0))
+        self.screen.blit(s, self.fx.offset())
         pygame.display.flip()
 
+    def _text_center(self, surf, y, font, text, color):
+        img = font.render(text, True, color)
+        surf.blit(img, (SCREEN_WIDTH // 2 - img.get_width() // 2, y))
+
     def draw_menu(self):
-        bg = self.assets.load("restaurant_exterior")
-        bg = pygame.transform.smoothscale(bg, (SCREEN_WIDTH, SCREEN_HEIGHT))
-        self.screen.blit(bg, (0, 0))
+        s = self.view
+        s.blit(self.assets.stretched("restaurant_exterior", SCREEN_WIDTH, SCREEN_HEIGHT), (0, 0))
+        s.blit(self._overlay((20, 20, 30, 150)), (0, 0))
 
-        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-        overlay.fill((20, 20, 30, 160))
-        self.screen.blit(overlay, (0, 0))
+        for it in self.menu_items:
+            x = (it["x"] + self.t * it["v"]) % (SCREEN_WIDTH + 160) - 80
+            y = it["y"] + math.sin(self.t * 1.6 + it["phase"]) * 14
+            s.blit(self.assets.fit(it["sprite"], it["size"], it["size"]), (int(x), int(y)))
 
-        title_font = pygame.font.SysFont("Arial", 30, bold=True)
-        title = title_font.render("BURGER-ASSEMBLY MASTER", True, (255, 225, 115))
-        self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 330))
+        pulse = 1.0 + 0.03 * math.sin(self.t * 2.2)
+        title = pygame.transform.smoothscale(
+            self.title_surf, (int(self.title_surf.get_width() * pulse), int(self.title_surf.get_height() * pulse)))
+        s.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 300 - title.get_height() // 2 + 20))
 
-        hs_txt = self.font_md.render(f" HIGH SCORE: {self.high_score} ", True, (255, 255, 255))
-        self.screen.blit(hs_txt, (SCREEN_WIDTH // 2 - hs_txt.get_width() // 2, 382))
+        self._text_center(s, 362, self.font_md, f"HIGH SCORE: {self.high_score}", (255, 255, 255))
+        self.btn_play.draw(s)
+        self.btn_settings.draw(s)
+        self.btn_quit.draw(s)
+        self._text_center(s, 608, self.font_xs, CONTROLS_HINT, (225, 220, 205))
 
-        self.btn_play.draw(self.screen)
-        self.btn_settings.draw(self.screen)
-        self.btn_quit.draw(self.screen)
+    def draw_settings(self):
+        s = self.view
+        s.blit(self.assets.stretched("restaurant_exterior", SCREEN_WIDTH, SCREEN_HEIGHT), (0, 0))
+        s.blit(self._overlay((10, 12, 20, 205)), (0, 0))
+        self._text_center(s, 150, self.font_lg, "SETTINGS", (255, 225, 115))
+        self.btn_sound.label = "SOUND:  ON" if self.sfx.enabled else "SOUND:  OFF"
+        self.btn_sound.draw(s)
+        self._text_center(s, 330, self.font_xs, "Press M at any time to mute or unmute.", (190, 196, 208))
+        self.btn_settings_back.draw(s)
+
+    def _pill(self, rect):
+        pill = pygame.Surface(rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(pill, (8, 12, 18, 150), pill.get_rect(), border_radius=rect.h // 2)
+        self.view.blit(pill, rect.topleft)
+
+    def _gameplay_background(self):
+        """Full-screen bg.webp if the file exists (cached); otherwise None."""
+        if not hasattr(self, "_bg_cache"):
+            self._bg_cache = None
+            here = os.path.dirname(os.path.abspath(__file__))
+            for path in (os.path.join(here, "assets", "bg.webp"),
+                         os.path.join(here, "assets", "sprites", "bg.webp"),
+                         os.path.join(here, "bg.webp")):
+                if not os.path.exists(path):
+                    continue
+                try:
+                    img = Image.open(path).convert("RGB").resize((SCREEN_WIDTH, SCREEN_HEIGHT), Image.LANCZOS)
+                    self._bg_cache = pygame.image.fromstring(img.tobytes(), img.size, "RGB").convert()
+                except Exception as exc:           # unreadable file: fall back to the built-in scene
+                    print(f"[bg] could not load {path}: {exc}")
+                break
+        return self._bg_cache
 
     def draw_game(self):
-        # Use provided bg.webp as the full-screen immersive gameplay background
-        bg_img = self.assets.load("bg.webp")
-        bg_img = pygame.transform.smoothscale(bg_img, (SCREEN_WIDTH, SCREEN_HEIGHT))
-        self.screen.blit(bg_img, (0, 0))
+        s = self.view
+        bg = self._gameplay_background()
+        if bg is not None:
+            # custom full-screen bg.webp, plus a light warm lighting overlay
+            s.blit(bg, (0, 0))
+            s.blit(self._overlay((30, 20, 10, 40)), (0, 0))
+        else:
+            s.blit(self.assets.stretched(self.bg_name, SCREEN_WIDTH, 225), (0, 0))
+            s.blit(self.assets.stretched("restaurant_interior", SCREEN_WIDTH, 300), (0, 205))
 
-        # Atmospheric lighting overlay
-        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-        overlay.fill((30, 20, 10, 40))
-        self.screen.blit(overlay, (0, 0))
-
+        target = self.target_customer() if self.state == "playing" else None
+        built = self.burger.list()
         for c in self.customers:
             c.draw(s, selected=(c is target), built=built if c is target else None)
         self.chef.draw(s)
