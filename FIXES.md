@@ -36,3 +36,13 @@
   (`SLOT_POSITIONS`, `CUSTOMER_FEET_Y`, `CHEF_KITCHEN_X` at the top of `main.py`).
 - Fullscreen no longer blurs: dropped `pygame.SCALED`; fullscreen uses the real desktop resolution and the canvas is
   smooth-scaled + letterboxed, with mouse positions mapped back (`apply_display_mode`, `to_canvas`, `draw`).
+
+## Chef behind the counter, customers in front
+- Chef now works behind the counter (right end, by the prep station); the counter from the background is painted
+  over his legs so he really stands behind it. Customers queue on the dining-room side, in front of the counter,
+  and stay until served or out of patience. Tweak `SLOT_POSITIONS`, `CUSTOMER_FEET_Y`, `CHEF_*`, `COUNTER_RECT`
+  in `main.py`, and `CUSTOMER_SCALE` / `CHEF_SCALE` (0.85) in `customer.py` / `chef.py`.
+
+## Chef centred and facing the customer
+- Chef stands in the middle of the counter and turns to face the customer being served (the targeted one).
+  Customers stand to his left and right (3rd far left) so nobody hides him; see `SLOT_POSITIONS` in `main.py`.

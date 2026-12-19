@@ -29,6 +29,9 @@ DIZZY_DURATION = 2.2         # seconds the chef stays dizzy
 CELEBRATE_DURATION = 1.4     # seconds the happy/sparkle plays
 
 
+CHEF_SCALE = 0.85
+
+
 class Chef:
     def __init__(self, assets: AssetManager, stations, ground_y):
         """
@@ -44,6 +47,7 @@ class Chef:
         self.station = "kitchen"
         self.x = float(self.stations[self.station])
         self.target_x = self.x
+        self._scaled = {}
         self.speed = 150.0
         self.run_speed = 300.0
         self.facing = 1               # 1 = right, -1 = left
@@ -165,7 +169,7 @@ class Chef:
     def _foot_y(self, anim_key, frame_index):
         """Feet-aligned y for a frame: top of the sprite above the ground."""
         name = self._anim_names[anim_key][frame_index]
-        return self.ground_y - self.assets.baseline(name)
+        return self.ground_y - self.assets.baseline(name) * CHEF_SCALE
 
     def draw(self, screen):
         anim = self.animations[self.current]
@@ -173,6 +177,13 @@ class Chef:
         if self.facing == -1:
             frame = pygame.transform.flip(frame, True, False)
 
+        key = (self.current, anim.index, self.facing)
+        scaled = self._scaled.get(key)
+        if scaled is None:
+            scaled = pygame.transform.smoothscale(
+                frame, (int(frame.get_width() * CHEF_SCALE), int(frame.get_height() * CHEF_SCALE)))
+            self._scaled[key] = scaled
+        frame = scaled
         y = self._foot_y(self.current, anim.index)
         screen.blit(frame, (int(self.x), int(y)))
 

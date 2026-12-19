@@ -3,7 +3,7 @@
   "music_volume": 0.4,
   "sfx_volume": 1.0,
   "muted": false,
-  "fullscreen": true,
+  "fullscreen": false,
   "particles": true,
   "screen_shake": true,
   "floating_text": true,

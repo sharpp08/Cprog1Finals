@@ -29,6 +29,9 @@ def _lerp(a, b, t):
     return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 
+CUSTOMER_SCALE = 0.85
+
+
 class Customer:
     def __init__(self, assets, slot_x, slot_y, level, patience_bonus, max_ingredients,
                  ingredient_tier=None, vip_chance=None):
@@ -36,13 +39,17 @@ class Customer:
         ingredient_tier: 0..2 ingredient pool (defaults from level); vip_chance: 0..1."""
         self.assets = assets
         self.sprite_name = random.choice(CUSTOMER_SPRITES)
-        self.surface = assets.load(self.sprite_name)
-        self.slot_x = slot_x
+        raw = assets.load(self.sprite_name)
+        self.surface = pygame.transform.smoothscale(
+            raw, (int(raw.get_width() * CUSTOMER_SCALE), int(raw.get_height() * CUSTOMER_SCALE)))
+        self.slot_x = slot_x          # centre x of the spot in front of the counter
+        self.stand_x = slot_x - self.surface.get_width() / 2
         self.slot_y = slot_y          # feet baseline at counter
+        self.lift = 0                 # extra height for the order bubble (set by main to avoid overlap)
 
         # spawn off-screen left (street entrance)
         self.x = -self.surface.get_width() - 10
-        self.y = slot_y - self.assets.baseline(self.sprite_name)
+        self.y = slot_y - self.assets.baseline(self.sprite_name) * CUSTOMER_SCALE
 
         self.level = level
         self.patience_bonus = patience_bonus
@@ -79,7 +86,7 @@ class Customer:
         self.state = "leaving"
 
     def _arrive(self):
-        self.x = self.slot_x
+        self.x = self.stand_x
         self.state = "waiting"
         self.order = Order(self.ingredient_tier + 1, self.max_ingredients)
         n = len(self.order.ingredients)
@@ -96,7 +103,7 @@ class Customer:
         self.anim_t += dt
         if self.state == "walking":
             self.x += speed * dt
-            if self.x >= self.slot_x:
+            if self.x >= self.stand_x:
                 self._arrive()
         elif self.state == "waiting":
             if not self.frozen:
@@ -148,7 +155,7 @@ class Customer:
             bar_y = y - 20
             self._draw_bar(screen, cx, bar_y)
             if self.order:
-                self._draw_order(screen, cx, bar_y - 14, built)
+                self._draw_order(screen, cx, bar_y - 14 - self.lift, built)
 
     def _draw_bar(self, screen, cx, y):
         w, h = 96, 12

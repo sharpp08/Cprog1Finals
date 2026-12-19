@@ -39,11 +39,14 @@ SAVE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "high_score
 COLOR_BG = (40, 30, 20)
 COLOR_GOLD = (255, 225, 145)
 PANEL_TOP = 470
-SLOT_POSITIONS = (310, 430, 550)   # customer left edges: lined up in front of the kitchen counter
-CUSTOMER_FEET_Y = 398              # feet baseline: just in front of the counter
-CHEF_KITCHEN_X = 668               # chef stands at the right end of the counter
-CHEF_COUNTER_X = 215
-CHEF_FEET_Y = 398
+# Customers stand on the dining-room side of the counter (centre x of each spot), facing the chef,
+# who works behind the counter next to the cashier / prep station.
+SLOT_POSITIONS = (395, 645, 290)   # left of the chef, right of the chef, far left (nobody hides the chef)
+CUSTOMER_FEET_Y = 366              # just in front of the counter
+CHEF_KITCHEN_X = 481               # chef sprite left edge: middle of the counter
+CHEF_COUNTER_X = 440
+CHEF_FEET_Y = 306                  # feet hidden behind the counter front
+COUNTER_RECT = (383, 276, 280, 58)  # counter top + front in the background: drawn over the chef
 MAX_HEARTS_CAP = 5
 MAX_FREEZE_CHARGES = 3
 FREEZE_SECONDS = 6.0
@@ -747,6 +750,12 @@ class Game:
             return
 
         self.chef.update(dt)
+        # the chef turns to face the customer he is serving
+        target = self.target_customer()
+        if target is not None and not self.chef.moving:
+            dx = target.center_x - (self.chef.x + 39)
+            if abs(dx) > 25:
+                self.chef.facing = 1 if dx > 0 else -1
         frozen = self.freeze_time > 0
         if frozen:
             self.freeze_time = max(0.0, self.freeze_time - dt)
@@ -758,10 +767,12 @@ class Game:
         if self.spawn_timer >= cfg["spawn_interval"] and len(active) < min(len(SLOT_POSITIONS), cfg["max_customers"]):
             free = [p for p in SLOT_POSITIONS if p not in {c.slot_x for c in active}]
             if free:
-                self.customers.append(Customer(
+                cust = Customer(
                     self.assets, free[0], CUSTOMER_FEET_Y, self.level,
                     self.upgrades["patience"] * cfg["patience_multiplier"], cfg["max_ingredients"],
-                    ingredient_tier=cfg["ingredient_tier"], vip_chance=cfg["vip_chance"]))
+                    ingredient_tier=cfg["ingredient_tier"], vip_chance=cfg["vip_chance"])
+                cust.lift = 58 if free[0] == SLOT_POSITIONS[2] else 0   # keep neighbouring bubbles apart
+                self.customers.append(cust)
                 self.spawn_timer = 0.0
 
         for c in self.customers:
@@ -930,9 +941,13 @@ class Game:
 
         target = self.target_customer() if self.state == "playing" else None
         built = self.burger.list()
+        # chef works BEHIND the counter: draw him, then paint the counter (from the background) over his legs
+        counter = pygame.Rect(COUNTER_RECT)
+        strip = s.subsurface(counter).copy()
+        self.chef.draw(s)
+        s.blit(strip, counter.topleft)
         for c in self.customers:
             c.draw(s, selected=(c is target), built=built if c is target else None)
-        self.chef.draw(s)
 
         if not self.customers:
             self._text_center(s, 300, self.font_md, "Waiting for customers...", (255, 255, 255))
