@@ -36,18 +36,25 @@ class SettingsMenu:
         elif self.btn_mute.handle_event(event):
             self.settings.set("muted", self.btn_mute.active)
         elif self.btn_fullscreen.handle_event(event):
-            self.settings.set("fullscreen", self.btn_fullscreen.active)
+            # Switch only the physical display. The game keeps rendering to
+            # its fixed 960x640 logical canvas, which main.py scales to the
+            # actual monitor resolution every frame.
+            requested_fullscreen = self.btn_fullscreen.active
             try:
-                if self.btn_fullscreen.active:
-                    info = pygame.display.Info()
-                    main_game_instance.screen = pygame.display.set_mode((info.current_w, info.current_h), pygame.FULLSCREEN)
+                if requested_fullscreen:
+                    new_display = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
                 else:
-                    main_game_instance.screen = pygame.display.set_mode((self.sw, self.sh))
-            except pygame.error:
-                # Fallback to standard windowed mode if fullscreen creation fails
-                self.settings.set("fullscreen", False)
+                    new_display = pygame.display.set_mode((self.sw, self.sh), 0)
+                main_game_instance.display = new_display
+                self.settings.set("fullscreen", requested_fullscreen)
+            except pygame.error as error:
+                print(f"Unable to change display mode: {error}")
+                try:
+                    main_game_instance.display = pygame.display.set_mode((self.sw, self.sh), 0)
+                except pygame.error as fallback_error:
+                    print(f"Unable to restore windowed display: {fallback_error}")
                 self.btn_fullscreen.active = False
-                main_game_instance.screen = pygame.display.set_mode((self.sw, self.sh))
+                self.settings.set("fullscreen", False)
         elif self.btn_particles.handle_event(event):
             self.settings.set("particles", self.btn_particles.active)
         elif self.btn_shake.handle_event(event):
