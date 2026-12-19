@@ -30,3 +30,9 @@
 - Removed duplicate method definitions in `main.py` (`handle_event` x2, `draw_pause_overlay` x3, a broken
   `_gameplay_background` stub), duplicate imports, and dead endless-mode code.
 - `load_progress()` tolerates partial/old `progress.json`; added `progress.json` to `.gitignore`.
+
+## Layout + fullscreen (latest)
+- Customers now line up in front of the kitchen counter and the chef stands at the right end of the counter
+  (`SLOT_POSITIONS`, `CUSTOMER_FEET_Y`, `CHEF_KITCHEN_X` at the top of `main.py`).
+- Fullscreen no longer blurs: dropped `pygame.SCALED`; fullscreen uses the real desktop resolution and the canvas is
+  smooth-scaled + letterboxed, with mouse positions mapped back (`apply_display_mode`, `to_canvas`, `draw`).

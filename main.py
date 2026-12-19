@@ -39,7 +39,11 @@ SAVE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "high_score
 COLOR_BG = (40, 30, 20)
 COLOR_GOLD = (255, 225, 145)
 PANEL_TOP = 470
-SLOT_POSITIONS = (190, 450, 710)
+SLOT_POSITIONS = (310, 430, 550)   # customer left edges: lined up in front of the kitchen counter
+CUSTOMER_FEET_Y = 398              # feet baseline: just in front of the counter
+CHEF_KITCHEN_X = 668               # chef stands at the right end of the counter
+CHEF_COUNTER_X = 215
+CHEF_FEET_Y = 398
 MAX_HEARTS_CAP = 5
 MAX_FREEZE_CHARGES = 3
 FREEZE_SECONDS = 6.0
@@ -65,6 +69,14 @@ SHOP_ITEMS = [  # key, cost
 ]
 CONTROLS_HINT = ("1-6 add ingredient   ENTER serve   BACKSPACE clear   "
                  "TAB choose customer   SPACE time freeze   P pause   M mute")
+
+
+_real_get_pos = pygame.mouse.get_pos
+
+
+def _install_mouse_mapper(game):
+    """Make pygame.mouse.get_pos() return canvas coordinates (buttons / hover use it)."""
+    pygame.mouse.get_pos = lambda: game.to_canvas(_real_get_pos())
 
 
 class Game:
@@ -108,8 +120,8 @@ class Game:
         self._empty_heart = None
         self._outline_cache = {}
 
-        # the chef stands to the right of the 3rd customer slot (x=710) so nobody is hidden
-        self.chef = Chef(self.assets, {"counter": 280, "kitchen": 845}, ground_y=465)
+        # the chef stands at the right end of the kitchen counter, next to the customers
+        self.chef = Chef(self.assets, {"counter": CHEF_COUNTER_X, "kitchen": CHEF_KITCHEN_X}, ground_y=CHEF_FEET_Y)
         self.burger = Burger()
         self.menu_items = [
             dict(sprite=s, y=random.randint(70, 300), x=random.randint(0, SCREEN_WIDTH),
@@ -146,15 +158,29 @@ class Game:
         self.fx.text_on = bool(self.settings.get("floating_text"))
 
     def apply_display_mode(self):
-        """Window / fullscreen. SCALED keeps the 960x640 canvas and maps the mouse for us."""
-        flags = pygame.SCALED
-        if self.settings.get("fullscreen"):
-            flags |= pygame.FULLSCREEN
+        """Windowed: a plain 960x640 window (1:1, sharp). Fullscreen: the real desktop
+        resolution; the 960x640 canvas is smooth-scaled and letterboxed in draw()
+        (pygame.SCALED made fullscreen look blurry), and the mouse is mapped back."""
+        self.fullscreen = bool(self.settings.get("fullscreen"))
         try:
-            self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), flags)
+            if self.fullscreen:
+                self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+            else:
+                self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
         except pygame.error:
+            self.fullscreen = False
             self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+        sw, sh = self.screen.get_size()
+        self.view_scale = min(sw / SCREEN_WIDTH, sh / SCREEN_HEIGHT) if self.fullscreen else 1.0
+        self.view_size = (round(SCREEN_WIDTH * self.view_scale), round(SCREEN_HEIGHT * self.view_scale))
+        self.view_origin = ((sw - self.view_size[0]) // 2, (sh - self.view_size[1]) // 2)
         pygame.display.set_caption("Burger-Assembly Master")
+        _install_mouse_mapper(self)
+
+    def to_canvas(self, pos):
+        """Window coordinates -> 960x640 canvas coordinates."""
+        k = self.view_scale or 1.0
+        return (int((pos[0] - self.view_origin[0]) / k), int((pos[1] - self.view_origin[1]) / k))
 
     # ----------------- persistence -----------------
     def load_high_score(self):
@@ -397,6 +423,10 @@ class Game:
         while running:
             dt = min(self.clock.tick(FPS) / 1000.0, 0.05)
             for event in pygame.event.get():
+                if hasattr(event, "pos") and self.view_scale != 1.0:
+                    data = dict(event.dict)
+                    data["pos"] = self.to_canvas(event.pos)
+                    event = pygame.event.Event(event.type, data)
                 if event.type == pygame.QUIT:
                     running = False
                 elif not self.handle_event(event):
@@ -729,7 +759,7 @@ class Game:
             free = [p for p in SLOT_POSITIONS if p not in {c.slot_x for c in active}]
             if free:
                 self.customers.append(Customer(
-                    self.assets, free[0], 455, self.level,
+                    self.assets, free[0], CUSTOMER_FEET_Y, self.level,
                     self.upgrades["patience"] * cfg["patience_multiplier"], cfg["max_ingredients"],
                     ingredient_tier=cfg["ingredient_tier"], vip_chance=cfg["vip_chance"]))
                 self.spawn_timer = 0.0
@@ -772,7 +802,13 @@ class Game:
         self.fx.draw_overlay(s)
 
         self.screen.fill((0, 0, 0))
-        self.screen.blit(s, self.fx.offset())
+        ox, oy = self.fx.offset()
+        if self.view_scale == 1.0:
+            self.screen.blit(s, (ox, oy))
+        else:
+            scaled = pygame.transform.smoothscale(s, self.view_size)
+            k = self.view_scale
+            self.screen.blit(scaled, (self.view_origin[0] + int(ox * k), self.view_origin[1] + int(oy * k)))
         pygame.display.flip()
 
     def _text_center(self, surf, y, font, text, color):
