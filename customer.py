@@ -30,7 +30,10 @@ def _lerp(a, b, t):
 
 
 class Customer:
-    def __init__(self, assets, slot_x, slot_y, level, patience_bonus, max_ingredients):
+    def __init__(self, assets, slot_x, slot_y, level, patience_bonus, max_ingredients,
+                 ingredient_tier=None, vip_chance=None):
+        """patience_bonus: total patience multiplier (shop upgrade x level difficulty).
+        ingredient_tier: 0..2 ingredient pool (defaults from level); vip_chance: 0..1."""
         self.assets = assets
         self.sprite_name = random.choice(CUSTOMER_SPRITES)
         self.surface = assets.load(self.sprite_name)
@@ -44,7 +47,12 @@ class Customer:
         self.level = level
         self.patience_bonus = patience_bonus
         self.max_ingredients = max_ingredients
-        self.vip = level >= 2 and random.random() < 0.18
+        if ingredient_tier is None:
+            ingredient_tier = min(level - 1, 2)
+        if vip_chance is None:
+            vip_chance = 0.18 if level >= 2 else 0.0
+        self.ingredient_tier = ingredient_tier
+        self.vip = random.random() < vip_chance
 
         self.patience_max = 20.0
         self.patience = self.patience_max
@@ -73,10 +81,11 @@ class Customer:
     def _arrive(self):
         self.x = self.slot_x
         self.state = "waiting"
-        self.order = Order(self.level, self.max_ingredients)
+        self.order = Order(self.ingredient_tier + 1, self.max_ingredients)
         n = len(self.order.ingredients)
-        # more ingredients = more time; harder levels = less time; VIPs are pickier
-        base = (9.0 + 3.0 * n) * max(0.5, 1.0 - 0.06 * (self.level - 1))
+        # more ingredients = more time; VIPs are pickier. Level difficulty is already
+        # inside patience_bonus (levels.py patience_multiplier), so it is not applied twice.
+        base = 9.0 + 3.0 * n
         if self.vip:
             base *= 0.85
         self.patience_max = base * self.patience_bonus

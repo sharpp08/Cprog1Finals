@@ -33,8 +33,9 @@ INGREDIENT_KEY = {  # number-key shortcuts
 
 
 class Order:
-    def __init__(self, level, max_ingredients):
-        tier = INGREDIENT_TIERS[min(level - 1, len(INGREDIENT_TIERS) - 1)]
+    def __init__(self, tier_level, max_ingredients):
+        """tier_level 1..3 picks the ingredient pool (see INGREDIENT_TIERS)."""
+        tier = INGREDIENT_TIERS[max(0, min(tier_level - 1, len(INGREDIENT_TIERS) - 1))]
         n = random.randint(3, max(3, max_ingredients))
         pool = tier[1:-1]
 

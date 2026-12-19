@@ -1,8 +1,8 @@
 {
   "master_volume": 1.0,
-  "music_volume": 0.995,
+  "music_volume": 0.4,
   "sfx_volume": 1.0,
-  "muted": true,
+  "muted": false,
   "fullscreen": true,
   "particles": true,
   "screen_shake": true,

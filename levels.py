@@ -61,6 +61,9 @@ def level_config(n):
     vip_chance = 0.0 if n <= 10 else min(0.35, 0.05 + 0.005 * (n - 10))
     if is_boss:
         vip_chance = 0.4
+    if gt == "vip":
+        # "Serve N VIPs" levels need VIPs to actually show up (base chance is 0 before level 11)
+        vip_chance = max(vip_chance, 0.5)
 
     # Hearts
     hearts = 3

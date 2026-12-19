@@ -12,25 +12,22 @@ import json
 import math
 import os
 import random
-from level_map import LevelMap, load_progress, save_progress
-from levels import level_config
-
 import sys
 
 import pygame
-from PIL import Image, ImageFilter
+from PIL import Image
 
 from asset_manager import AssetManager
 from burger import Burger
-from levels import get_level_config, get_region_for_level
-from level_map import LevelMap, load_progress, save_progress
-from settings import Settings
-
 from button import Button, IngredientButton
 from chef import Chef
 from customer import Customer
 from effects import Effects, render_outline
+from level_map import LevelMap, load_progress, save_progress
+from levels import get_level_config, get_region_for_level
 from order import INGREDIENT_SPRITE, INGREDIENT_KEY
+from settings import Settings
+from settings_menu import SettingsMenu
 from sound import Sfx, Music
 
 # ----------------- CONFIG & CONSTANTS -----------------
@@ -41,7 +38,6 @@ SAVE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "high_score
 
 COLOR_BG = (40, 30, 20)
 COLOR_GOLD = (255, 225, 145)
-LEVEL_STEP = 500              # score needed per level (cumulative: level * LEVEL_STEP)
 PANEL_TOP = 470
 SLOT_POSITIONS = (190, 450, 710)
 MAX_HEARTS_CAP = 5
@@ -79,23 +75,19 @@ class Game:
             pygame.mixer.init()
         except pygame.error:
             pass
-        self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
-        pygame.display.set_caption("Burger-Assembly Master")
+        self.settings = Settings()
+        self.apply_display_mode()
         self.view = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))   # everything draws here (screen shake)
         self.clock = pygame.time.Clock()
 
         self.assets = AssetManager(scale=1)
-        self.settings = Settings()
         self.sfx = Sfx()
         self.music = Music()
-        # Apply initial settings
-        self.update_volumes()
-        self.sfx.enabled = not self.settings.get("muted")
-        self.music.set_enabled(not self.settings.get("muted"))
-        self.music.start()
         self.fx = Effects(self.assets)
         self.fx.on_coin = self._coin_landed
-
+        # Apply saved settings: volumes, mute, effect toggles - and start the background music.
+        self.apply_audio_settings()
+        self.apply_settings()
 
         self.font_xs = pygame.font.SysFont("Arial", 14, bold=True)
         self.font_sm = pygame.font.SysFont("Arial", 18, bold=True)
@@ -105,6 +97,9 @@ class Game:
                                          "BURGER-ASSEMBLY MASTER", (255, 225, 115), (60, 30, 10), 3)
 
         self.state = "menu"
+        self.return_state = "menu"          # where the settings / shop screens go back to
+        self.level_map = None
+        self.settings_menu = None
         self._level_completion_committed = False
         self.t = 0.0
         self.high_score = self.load_high_score()
@@ -113,7 +108,8 @@ class Game:
         self._empty_heart = None
         self._outline_cache = {}
 
-        self.chef = Chef(self.assets, {"counter": 280, "kitchen": 680}, ground_y=465)
+        # the chef stands to the right of the 3rd customer slot (x=710) so nobody is hidden
+        self.chef = Chef(self.assets, {"counter": 280, "kitchen": 845}, ground_y=465)
         self.burger = Burger()
         self.menu_items = [
             dict(sprite=s, y=random.randint(70, 300), x=random.randint(0, SCREEN_WIDTH),
@@ -127,17 +123,38 @@ class Game:
         self.setup_buttons()
 
     def update_volumes(self):
-        master = 0.0 if self.settings.get("muted") else self.settings.get("master_volume")
-        music_vol = self.settings.get("music_volume") * master
-        sfx_vol = self.settings.get("sfx_volume") * master
-        self.music.set_volume(music_vol)
-        self.sfx.volume = sfx_vol
+        """Push the volume sliders to the music stream and the sound effects."""
+        master = self.settings.get("master_volume")
+        self.music.set_volume(self.settings.get("music_volume") * master)
+        self.sfx.set_volume(self.settings.get("sfx_volume") * master)
+
+    def apply_audio_settings(self):
+        """Apply mute + volumes. Un-muting (re)starts the background music loop."""
+        muted = bool(self.settings.get("muted"))
+        self.sfx.enabled = not muted
+        self.update_volumes()
+        self.music.set_enabled(not muted)
 
     def set_audio_muted(self, muted):
-        self.settings.set("muted", muted)
-        self.sfx.enabled = not muted
-        self.music.set_enabled(not muted)
-        self.update_volumes()
+        self.settings.set("muted", bool(muted))
+        self.apply_audio_settings()
+
+    def apply_settings(self):
+        """Effect toggles from the settings menu."""
+        self.fx.particles_on = bool(self.settings.get("particles"))
+        self.fx.shake_on = bool(self.settings.get("screen_shake"))
+        self.fx.text_on = bool(self.settings.get("floating_text"))
+
+    def apply_display_mode(self):
+        """Window / fullscreen. SCALED keeps the 960x640 canvas and maps the mouse for us."""
+        flags = pygame.SCALED
+        if self.settings.get("fullscreen"):
+            flags |= pygame.FULLSCREEN
+        try:
+            self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), flags)
+        except pygame.error:
+            self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+        pygame.display.set_caption("Burger-Assembly Master")
 
     # ----------------- persistence -----------------
     def load_high_score(self):
@@ -161,8 +178,6 @@ class Game:
         self.btn_play = Button(cx - 140, 408, 280, 54, "PLAY", font=self.font_lg)
         self.btn_settings = Button(cx - 140, 470, 280, 54, "SETTINGS", font=self.font_lg)
         self.btn_quit = Button(cx - 140, 532, 280, 54, "QUIT", font=self.font_lg)
-        self.btn_sound = Button(cx - 160, 250, 320, 54, "", font=self.font_md)
-        self.btn_settings_back = Button(cx - 110, 420, 220, 50, "BACK", font=self.font_md)
         self.btn_pause = Button(SCREEN_WIDTH - 112, 8, 92, 46, "PAUSE", font=self.font_sm)
 
         self.ingredient_buttons = []
@@ -173,16 +188,23 @@ class Game:
         self.btn_serve = Button(560, 490, 190, 44, "SERVE  [ENTER]", font=self.font_sm)
         self.btn_trash = Button(760, 490, 184, 44, "CLEAR  [BACKSPACE]", font=self.font_sm)
 
-        self.btn_resume = Button(cx - 110, 300, 220, 50, "RESUME", font=self.font_md)
-        self.btn_pause_map = Button(cx - 110, 365, 220, 50, "LEVEL MAP", font=self.font_md)
-        self.btn_menu = Button(cx - 110, 430, 220, 50, "MAIN MENU", font=self.font_md)
+        self.btn_resume = Button(cx - 110, 270, 220, 50, "RESUME", font=self.font_md)
+        self.btn_pause_map = Button(cx - 110, 335, 220, 50, "LEVEL MAP", font=self.font_md)
+        self.btn_pause_settings = Button(cx - 110, 400, 220, 50, "SETTINGS", font=self.font_md)
+        self.btn_menu = Button(cx - 110, 465, 220, 50, "MAIN MENU", font=self.font_md)
         self.btn_shop = {
             key: Button(cx - 210, 215 + i * 60, 420, 48, "", font=self.font_sm)
             for i, (key, _) in enumerate(SHOP_ITEMS)
         }
-        self.btn_shop_next = Button(cx - 130, 485, 260, 52, "CONTINUE  [ENTER]", font=self.font_md)
-        self.btn_restart = Button(cx - 110, 400, 220, 50, "RESTART", font=self.font_md)
-        self.btn_go_menu = Button(cx - 110, 465, 220, 50, "MAIN MENU", font=self.font_md)
+        self.btn_shop_next = Button(cx - 130, 485, 260, 52, "BACK  [ENTER]", font=self.font_md)
+
+        # level complete panel (rect 60..600) and level failed panel - persistent so they get hover/press
+        self.btn_lc_next = Button(cx - 130, 330, 260, 48, "NEXT LEVEL", font=self.font_md)
+        self.btn_lc_retry = Button(cx - 130, 392, 260, 48, "RETRY", font=self.font_md)
+        self.btn_lc_map = Button(cx - 130, 454, 260, 48, "LEVEL MAP", font=self.font_md)
+        self.btn_lc_shop = Button(cx - 130, 516, 260, 48, "SHOP / UPGRADES", font=self.font_md)
+        self.btn_lf_retry = Button(cx - 110, SCREEN_HEIGHT // 2 + 40, 220, 48, "RETRY LEVEL", font=self.font_md)
+        self.btn_lf_map = Button(cx - 110, SCREEN_HEIGHT // 2 + 105, 220, 48, "LEVEL MAP", font=self.font_md)
 
     def reset_game(self):
         self.score = 0
@@ -199,6 +221,9 @@ class Game:
         self.streak = 0
         self.best_combo = 0
         self.served = 0
+        self.vip_served_count = 0
+        self.level_cfg = get_level_config(1)
+        self.completed_stars = 0
         self.customers = []
         self.selected = None
         self.burger.clear()
@@ -217,7 +242,7 @@ class Game:
         self.coins = prog.get("coins", 20)
         self.upgrades = prog.get("upgrades", {"patience": 1.0, "tips": 1.0})
         self.freeze_charges = prog.get("freeze_charges", 0)
-        self.max_hearts = prog.get("max_hearts", cfg.get("hearts", 3))
+        self.max_hearts = max(1, prog.get("max_hearts", cfg.get("hearts", 3)))
         self.hearts = self.max_hearts
 
         self.score = 0
@@ -245,23 +270,22 @@ class Game:
         self.sfx.play("levelup")
         self.fx.banner(f"LEVEL {level_num}", sub=cfg.get("goal_desc", "Fulfill the order objective!"), life=1.8)
 
+    GOAL_UNITS = {"serve_customers": "customers", "score": "pts", "vip": "VIPs", "combo": "combo"}
+
+    def goal_progress(self):
+        """(current, target, unit) for the active level objective."""
+        cfg = self.level_cfg
+        g_type, target = cfg.get("goal_type"), cfg.get("goal_value", 0)
+        current = {"serve_customers": self.served, "score": self.score,
+                   "vip": self.vip_served_count, "combo": self.best_combo}.get(g_type, 0)
+        return min(current, target), target, self.GOAL_UNITS.get(g_type, "")
+
     def check_level_goal_reached(self):
         # Only active gameplay can satisfy objectives; pause/menu states are inert.
         if self.state != "playing" or self._level_completion_committed:
             return False
-        cfg = getattr(self, "level_cfg", get_level_config(self.level))
-        g_type, val = cfg.get("goal_type"), cfg.get("goal_value", 0)
-        if g_type in ("serve_customers", "customers"):
-            reached = self.served >= val
-        elif g_type == "score":
-            reached = self.score >= val
-        elif g_type in ("vip", "vips"):
-            reached = getattr(self, "vip_served_count", 0) >= val
-        elif g_type == "combo":
-            reached = self.best_combo >= val
-        else:
-            reached = False
-        if reached:
+        current, target, _ = self.goal_progress()
+        if target > 0 and current >= target:
             self.trigger_level_complete()
             return True
         return False
@@ -271,13 +295,9 @@ class Game:
         if self.state != "playing" or self._level_completion_committed:
             return
         self._level_completion_committed = True
-        # Calculate stars
-        cfg = self.level_cfg
-        stars = 1
-        if self.hearts >= cfg.get("hearts", 3):
-            stars = 3
-        elif self.hearts >= 2:
-            stars = 2
+        # Stars: 3 = no hearts lost, 2 = lost one, 1 = lost more (extra shop hearts don't hide mistakes)
+        lost = self.max_hearts - self.hearts
+        stars = 3 if lost <= 0 else (2 if lost == 1 else 1)
 
         # Save progress
         prog = load_progress()
@@ -302,46 +322,20 @@ class Game:
             prog["max_unlocked"] = self.level + 1
 
         save_progress(prog)
-        self.level_map = LevelMap(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg, self.assets)
-        
+        self.save_high_score()
+
         self.completed_stars = stars
         self.state = "level_complete"
         self.sfx.play("levelup")
-        self.fx.banner(f"LEVEL {self.level} COMPLETE!", sub=f"Earned {stars} Stars!", life=2.0)
 
     def trigger_level_failed(self):
         if self.state != "playing":
             return
+        self.save_high_score()
         self.state = "level_failed"
-        self.sfx.play("lose")
-        self.fx.banner("LEVEL FAILED", sub="Out of hearts! Try again.", life=1.5)
-
-    # ----------------- input -----------------
-    def handle_event(self, event):
-        """Returns False when the game should quit."""
-        if event.type == pygame.KEYDOWN and event.key == pygame.K_m:
-            new_muted = not self.sfx.enabled
-            self.set_audio_muted(new_muted)
-            self.fx.text("Sound ON" if not new_muted else "Sound OFF", SCREEN_WIDTH // 2, 100, size=24, life=1.0, rise=20)
-        elif event.type == pygame.KEYDOWN and event.key == pygame.K_F9:
-            # Debug: Unlock all levels
-            prog = load_progress()
-            prog["max_unlocked"] = 60
-            for i in range(1, 61):
-                if str(i) not in prog["levels"]:
-                    prog["levels"][str(i)] = {"stars": 3, "high_score": 1000}
-            save_progress(prog)
-            self.level_map = LevelMap(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg, self.assets)
-            self.fx.text("DEBUG: All 60 Levels Unlocked!", SCREEN_WIDTH // 2, 100, size=24, life=1.5, rise=20)
-            self.sfx.play("levelup")
+        self.sfx.play("gameover")
 
     # ----------------- helpers -----------------
-    def level_goal(self):
-        return self.level * LEVEL_STEP
-
-    def spawn_interval(self):
-        return max(2.8, 5.5 - 0.4 * (self.level - 1))
-
     def heart_pos(self, j):
         return SCREEN_WIDTH - 148 - (self.max_hearts - 1 - j) * 30, 19
 
@@ -415,67 +409,83 @@ class Game:
         sys.exit()
 
     # ----------------- input -----------------
+    def open_level_map(self):
+        self.level_map = LevelMap(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg, self.assets)
+        self.state = "level_select"
+
+    def open_settings(self, return_state):
+        self.settings_menu = SettingsMenu(self)       # rebuilt so it always shows the current values
+        self.return_state = return_state
+        self.state = "settings"
+
+    def open_shop(self, return_state):
+        """Shop works on the saved campaign progress so purchases persist between levels."""
+        prog = load_progress()
+        self.coins = prog.get("coins", 20)
+        self.upgrades = dict(prog.get("upgrades", {"patience": 1.0, "tips": 1.0}))
+        self.freeze_charges = prog.get("freeze_charges", 0)
+        self.max_hearts = prog.get("max_hearts", 3)
+        self.return_state = return_state
+        self.state = "shop"
+
+    def close_shop(self):
+        self.sfx.play("click")
+        if self.return_state == "level_select":
+            self.open_level_map()                      # refresh coins on the map
+        else:
+            self.state = self.return_state
+
+    def save_shop_progress(self):
+        prog = load_progress()
+        prog["coins"] = self.coins
+        prog["upgrades"] = self.upgrades
+        prog["freeze_charges"] = self.freeze_charges
+        prog["max_hearts"] = self.max_hearts
+        save_progress(prog)
+
     def handle_event(self, event):
         """Returns False when the game should quit."""
         if event.type == pygame.KEYDOWN and event.key == pygame.K_m:
-            new_muted = not self.sfx.enabled
+            new_muted = not self.settings.get("muted")
             self.set_audio_muted(new_muted)
-            self.fx.text("Sound ON" if not new_muted else "Sound OFF", SCREEN_WIDTH // 2, 100, size=24, life=1.0, rise=20)
-
+            self.fx.text("Sound OFF" if new_muted else "Sound ON", SCREEN_WIDTH // 2, 100, size=24, life=1.0, rise=20)
 
         if self.state == "menu":
-            if self.btn_play.handle_event(event) or (event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN):
+            if self.btn_play.handle_event(event) or (event.type == pygame.KEYDOWN and event.key in (pygame.K_RETURN, pygame.K_KP_ENTER)):
                 self.sfx.play("click")
-                self.level_map = LevelMap(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg, self.assets)
-                self.state = "level_select"
+                self.open_level_map()
             elif self.btn_settings.handle_event(event):
                 self.sfx.play("click")
-                self.state = "settings"
+                self.open_settings("menu")
             elif self.btn_quit.handle_event(event):
                 return False
 
         elif self.state == "level_select":
             self.level_map.handle_event(event, self)
+
         elif self.state == "level_complete":
             if event.type == pygame.KEYDOWN and event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                if self.level < 60:
-                    self.start_campaign_level(self.level + 1)
-                else:
-                    self.state = "level_select"
-            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                cx = SCREEN_WIDTH // 2
-                cy = SCREEN_HEIGHT // 2
-                if pygame.Rect(cx - 130, cy + 30, 260, 48).collidepoint(event.pos): # Next level
-                    if self.level < 60:
-                        self.start_campaign_level(self.level + 1)
-                    else:
-                        self.state = "level_select"
-                elif pygame.Rect(cx - 130, cy + 90, 260, 48).collidepoint(event.pos): # Retry
-                    self.start_campaign_level(self.level)
-                elif pygame.Rect(cx - 130, cy + 150, 260, 48).collidepoint(event.pos): # Map
-                    self.level_map = LevelMap(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg, self.assets)
-                    self.state = "level_select"
-                elif pygame.Rect(cx - 130, cy + 210, 260, 48).collidepoint(event.pos): # Shop
-                    self.return_state = "level_complete"
-                    self.state = "shop"
+                self._next_campaign_level()
+            elif self.btn_lc_next.handle_event(event):
+                self._next_campaign_level()
+            elif self.btn_lc_retry.handle_event(event):
+                self.start_campaign_level(self.level)
+            elif self.btn_lc_map.handle_event(event):
+                self.open_level_map()
+            elif self.btn_lc_shop.handle_event(event):
+                self.sfx.play("click")
+                self.open_shop("level_complete")
+
         elif self.state == "level_failed":
             if event.type == pygame.KEYDOWN and event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                 self.start_campaign_level(self.level)
-            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                cx = SCREEN_WIDTH // 2
-                cy = SCREEN_HEIGHT // 2
-                if pygame.Rect(cx - 110, cy + 40, 220, 48).collidepoint(event.pos): # Retry
-                    self.start_campaign_level(self.level)
-                elif pygame.Rect(cx - 110, cy + 105, 220, 48).collidepoint(event.pos): # Map
-                    self.level_map = LevelMap(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg, self.assets)
-                    self.state = "level_select"
+            elif self.btn_lf_retry.handle_event(event):
+                self.start_campaign_level(self.level)
+            elif self.btn_lf_map.handle_event(event) or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
+                self.open_level_map()
 
         elif self.state == "settings":
-            if self.btn_sound.handle_event(event):
-                self.sfx.toggle()
-                self.sfx.play("click")
-            elif self.btn_settings_back.handle_event(event) or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
-                self.state = "menu"
+            self.settings_menu.handle_event(event)
 
         elif self.state == "playing":
             self._handle_playing(event)
@@ -485,22 +495,22 @@ class Game:
             if self.btn_resume.handle_event(event) or (event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_p)):
                 self.state = "playing"
             elif self.btn_pause_map.handle_event(event):
-                self.level_map = LevelMap(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg, self.assets)
-                self.state = "level_select"
+                self.open_level_map()
+            elif self.btn_pause_settings.handle_event(event):
+                self.sfx.play("click")
+                self.open_settings("paused")
             elif self.btn_menu.handle_event(event):
                 self.state = "menu"
 
         elif self.state == "shop":
             self._handle_shop(event)
-
-        elif self.state == "game_over":
-            if self.btn_restart.handle_event(event) or (event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN):
-                self.sfx.play("click")
-                self.reset_game()
-                self.state = "playing"
-            elif self.btn_go_menu.handle_event(event):
-                self.state = "menu"
         return True
+
+    def _next_campaign_level(self):
+        if self.level < 60:
+            self.start_campaign_level(self.level + 1)
+        else:
+            self.open_level_map()
 
     def _handle_playing(self, event):
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -543,8 +553,9 @@ class Game:
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_1 + i:
                 self.btn_shop[key].press()
                 self.buy(key)
-        if self.btn_shop_next.handle_event(event) or (event.type == pygame.KEYDOWN and event.key in (pygame.K_RETURN, pygame.K_KP_ENTER)):
-            self.next_level()
+        if self.btn_shop_next.handle_event(event) or (
+                event.type == pygame.KEYDOWN and event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE)):
+            self.close_shop()
 
     # ----------------- actions -----------------
     def add_ingredient(self, key):
@@ -598,7 +609,7 @@ class Game:
             self.best_combo = max(self.best_combo, self.streak)
             self.served += 1
             if target.vip:
-                self.vip_served_count = getattr(self, "vip_served_count", 0) + 1
+                self.vip_served_count += 1
             mult = 1.0 + 0.1 * min(self.streak - 1, 10)
             ratio = target.patience_ratio
             tip = int(20 * (self.upgrades["tips"] - 1.0) / 0.2) if self.upgrades["tips"] > 1 else 0
@@ -655,16 +666,10 @@ class Game:
         self.fx.text(message, x, y, (255, 90, 80), size=28, life=1.3, rise=50)
         hx, hy = self.heart_pos(max(0, self.hearts))
         self.fx.burst(hx + 12, hy + 12, [(230, 50, 70), (255, 120, 130)], n=12, speed=(40, 140))
-        self.sfx.play("lose")
         if self.hearts <= 0:
-            self.end_game()
-
-    def end_game(self):
-        self.new_record = self.score > self.high_score
-        self.save_high_score()
-        self.state = "game_over"
-        self.sfx.play("gameover")
-        self.music.stop(fade_ms=800)
+            self.trigger_level_failed()          # plays its own sound; the music keeps looping
+        else:
+            self.sfx.play("lose")
 
     # ----------------- shop -----------------
     def buy(self, key):
@@ -684,26 +689,22 @@ class Game:
         elif key == "heart":
             self.max_hearts += 1
             self.hearts += 1
+        self.save_shop_progress()
         r = self.btn_shop[key].rect
         self.fx.burst(r.centerx, r.centery, [(255, 225, 90), (255, 255, 255)], n=14)
         self.sfx.play("coin")
 
-    def next_level(self):
-        self.level += 1
-        self.bg_name = "bg_city" if self.level == 1 else ("bg_park" if self.level == 2 else "bg_town")
-        self.customers = []
-        self.selected = None
-        self.burger.clear()
-        self.stack_times = []
-        self.freeze_time = 0.0
-        self.spawn_timer = 99.0
-        self.state = "playing"
-        self.sfx.play("levelup")
-        self.fx.banner(f"LEVEL {self.level}", sub="Customers are getting hungrier!")
-
     # ----------------- update -----------------
     def update(self, dt):
         self.t += dt
+        # quieter music behind the pause screen (and the settings opened from it)
+        paused_view = self.state == "paused" or (self.state == "settings" and self.return_state == "paused")
+        if paused_view:
+            self.music.duck()
+        else:
+            self.music.unduck()
+        if self.state == "level_select":
+            self.level_map.update(dt)
         if self.state != "paused":
             self.fx.update(dt)
         self.shown_score += (self.score - self.shown_score) * min(1.0, 8 * dt)
@@ -721,15 +722,16 @@ class Game:
             self.freeze_time = max(0.0, self.freeze_time - dt)
 
         # spawn customers on free slots
+        cfg = self.level_cfg
         self.spawn_timer += dt
         active = [c for c in self.customers if c.state != "gone"]
-        max_customers = min(3, 1 + self.level)
-        if self.spawn_timer >= self.spawn_interval() and len(active) < max_customers:
+        if self.spawn_timer >= cfg["spawn_interval"] and len(active) < min(len(SLOT_POSITIONS), cfg["max_customers"]):
             free = [p for p in SLOT_POSITIONS if p not in {c.slot_x for c in active}]
             if free:
                 self.customers.append(Customer(
                     self.assets, free[0], 455, self.level,
-                    self.upgrades["patience"], 3 + min(4, self.level)))
+                    self.upgrades["patience"] * cfg["patience_multiplier"], cfg["max_ingredients"],
+                    ingredient_tier=cfg["ingredient_tier"], vip_chance=cfg["vip_chance"]))
                 self.spawn_timer = 0.0
 
         for c in self.customers:
@@ -748,20 +750,25 @@ class Game:
         s.fill(COLOR_BG)
         if self.state == "menu":
             self.draw_menu()
+        elif self.state == "level_select":
+            self.level_map.draw(s)
         elif self.state == "settings":
-            self.draw_settings()
+            if self.return_state == "paused":
+                self.draw_game()
+            else:
+                s.blit(self.assets.stretched("restaurant_exterior", SCREEN_WIDTH, SCREEN_HEIGHT), (0, 0))
+            self.settings_menu.draw(s)
         else:
             self.draw_game()
             if self.state == "paused":
                 self.draw_pause_overlay()
             elif self.state == "shop":
                 self.draw_shop()
-            elif self.state == "game_over":
-                self.draw_game_over()
             elif self.state == "level_complete":
                 self.draw_level_complete()
             elif self.state == "level_failed":
                 self.draw_level_failed()
+        self.fx.draw(s)
         self.fx.draw_overlay(s)
 
         self.screen.fill((0, 0, 0))
@@ -793,84 +800,46 @@ class Game:
         self.btn_quit.draw(s)
         self._text_center(s, 608, self.font_xs, CONTROLS_HINT, (225, 220, 205))
 
-    def draw_settings(self):
-        s = self.view
-        s.blit(self.assets.stretched("restaurant_exterior", SCREEN_WIDTH, SCREEN_HEIGHT), (0, 0))
-        s.blit(self._overlay((10, 12, 20, 205)), (0, 0))
-        self._text_center(s, 150, self.font_lg, "SETTINGS", (255, 225, 115))
-        self.btn_sound.label = "SOUND:  ON" if self.sfx.enabled else "SOUND:  OFF"
-        self.btn_sound.draw(s)
-        self._text_center(s, 330, self.font_xs, "Press M at any time to mute or unmute.", (190, 196, 208))
-        self.btn_settings_back.draw(s)
-
     def _pill(self, rect):
         pill = pygame.Surface(rect.size, pygame.SRCALPHA)
         pygame.draw.rect(pill, (8, 12, 18, 150), pill.get_rect(), border_radius=rect.h // 2)
         self.view.blit(pill, rect.topleft)
 
-    def _gameplay_background(self):
-        """Full-screen bg.webp if the file exists (cached); otherwise None."""
-        if not hasattr(self, "_bg_cache"):
-            self._bg_cache = None
-            here = os.path.dirname(os.path.abspath(__file__))
-    def draw_pause_overlay(self):
-        s = self.view
-        cx = SCREEN_WIDTH // 2
-        cy = SCREEN_HEIGHT // 2
-        s.blit(self._overlay((0, 0, 0, 170)), (0, 0))
-        self._text_center(s, cy - 100, self.font_lg, "PAUSED", (255, 255, 255))
-        self.btn_resume.rect.center = (cx, cy - 35)
-        self.btn_resume.draw(s)
-        
-        if not hasattr(self, "btn_pause_map"):
-            self.btn_pause_map = Button(cx - 110, cy + 25, 220, 50, "LEVEL MAP", font=self.font_md)
-        else:
-            self.btn_pause_map.rect.center = (cx, cy + 25)
-        self.btn_pause_map.draw(s)
-
-        self.btn_menu.rect.center = (cx, cy + 85)
-        self.btn_menu.draw(s)
-        self._text_center(s, cy + 155, self.font_xs, CONTROLS_HINT, (225, 220, 205))
+    def _draw_star_row(self, surf, cx, y, count, size):
+        full = self.assets.fit("ui_star", size, size)
+        dim = full.copy()
+        dim.fill((60, 62, 74, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        gap = 8
+        x = cx - (3 * size + 2 * gap) // 2
+        for i in range(3):
+            surf.blit(full if i < count else dim, (x + i * (size + gap), y))
 
     def draw_level_complete(self):
         s = self.view
         s.blit(self._overlay((10, 20, 15, 220)), (0, 0))
         cx = SCREEN_WIDTH // 2
-        cy = SCREEN_HEIGHT // 2
-        
-        panel = pygame.Rect(cx - 240, cy - 220, 480, 440)
+
+        panel = pygame.Rect(cx - 240, 60, 480, 540)
         pygame.draw.rect(s, (30, 38, 52), panel, border_radius=16)
         pygame.draw.rect(s, (255, 215, 100), panel, width=3, border_radius=16)
 
         title = self.font_lg.render(f"LEVEL {self.level} COMPLETE!", True, (130, 235, 150))
-        s.blit(title, (cx - title.get_width() // 2, cy - 195))
-
-        # Stars
-        stars = getattr(self, "completed_stars", 1)
-        star_str = "★" * stars + "☆" * (3 - stars)
-        st_txt = self.font_lg.render(star_str, True, (255, 215, 0))
-        s.blit(st_txt, (cx - st_txt.get_width() // 2, cy - 145))
+        s.blit(title, (cx - title.get_width() // 2, 80))
+        self._draw_star_row(s, cx, 132, self.completed_stars, 54)
 
         stats = [
             f"Final Score: {self.score}",
             f"Best Combo: x{self.best_combo}",
-            f"Customers Served: {self.served}"
+            f"Customers Served: {self.served}",
+            f"Coins: {self.coins}",
         ]
         for idx, stat in enumerate(stats):
             st = self.font_sm.render(stat, True, (240, 230, 210))
-            s.blit(st, (cx - st.get_width() // 2, cy - 90 + idx * 30))
+            s.blit(st, (cx - st.get_width() // 2, 205 + idx * 27))
 
-        # Buttons
-        from button import Button
-        btn_next = Button(cx - 130, cy + 30, 260, 48, "NEXT LEVEL", font=self.font_md)
-        btn_retry = Button(cx - 130, cy + 90, 260, 48, "RETRY", font=self.font_md)
-        btn_map = Button(cx - 130, cy + 150, 260, 48, "LEVEL MAP", font=self.font_md)
-        btn_shop = Button(cx - 130, cy + 210, 260, 48, "SHOP / UPGRADES", font=self.font_md)
-
-        btn_next.draw(s)
-        btn_retry.draw(s)
-        btn_map.draw(s)
-        btn_shop.draw(s)
+        self.btn_lc_next.label = "NEXT LEVEL  [ENTER]" if self.level < 60 else "BACK TO MAP  [ENTER]"
+        for b in (self.btn_lc_next, self.btn_lc_retry, self.btn_lc_map, self.btn_lc_shop):
+            b.draw(s)
 
     def draw_level_failed(self):
         s = self.view
@@ -884,16 +853,15 @@ class Game:
 
         title = self.font_lg.render("LEVEL FAILED", True, (255, 100, 90))
         s.blit(title, (cx - title.get_width() // 2, cy - 135))
-
         sub = self.font_sm.render("Out of hearts! Keep trying!", True, (220, 210, 210))
         s.blit(sub, (cx - sub.get_width() // 2, cy - 85))
+        goal = self.font_sm.render(f"Goal: {self.level_cfg['goal_desc']}", True, (255, 225, 145))
+        s.blit(goal, (cx - goal.get_width() // 2, cy - 50))
+        score = self.font_sm.render(f"Score: {self.score}", True, (240, 230, 210))
+        s.blit(score, (cx - score.get_width() // 2, cy - 22))
 
-        from button import Button
-        btn_retry = Button(cx - 110, cy + 40, 220, 48, "RETRY LEVEL", font=self.font_md)
-        btn_map = Button(cx - 110, cy + 105, 220, 48, "LEVEL MAP", font=self.font_md)
-
-        btn_retry.draw(s)
-        btn_map.draw(s)
+        self.btn_lf_retry.draw(s)
+        self.btn_lf_map.draw(s)
 
     def _gameplay_background(self):
         """Full-screen bg.webp if the file exists (cached); otherwise None."""
@@ -938,7 +906,6 @@ class Game:
 
         self._draw_hud()
         self._draw_panel(target)
-        self.fx.draw(s)
 
     def _draw_hud(self):
         s = self.view
@@ -963,21 +930,22 @@ class Game:
             txt = pygame.transform.smoothscale(txt, (int(txt.get_width() * k), int(txt.get_height() * k)))
         s.blit(txt, (160, 31 - txt.get_height() // 2))
 
-        # level + progress toward the shop
-        self._pill(pygame.Rect(332, 10, 176, 42))
-        s.blit(self.font_md.render(f"Lvl {self.level}", True, (100, 220, 250)), (346, 18))
-        prev = (self.level - 1) * LEVEL_STEP
-        prog = max(0.0, min(1.0, (self.score - prev) / LEVEL_STEP))
-        pygame.draw.rect(s, (35, 45, 58), (418, 25, 80, 12), border_radius=6)
-        if prog > 0:
-            pygame.draw.rect(s, (100, 220, 250), (418, 25, max(6, int(80 * prog)), 12), border_radius=6)
-        pygame.draw.rect(s, (200, 230, 245), (418, 25, 80, 12), width=1, border_radius=6)
+        # level number + progress toward this level's goal
+        self._pill(pygame.Rect(332, 10, 212, 42))
+        s.blit(self.font_md.render(f"Lvl {self.level}", True, (100, 220, 250)), (344, 18))
+        cur, target, unit = self.goal_progress()
+        frac = max(0.0, min(1.0, cur / target)) if target else 0.0
+        bx, by, bw = 420, 17, 112
+        pygame.draw.rect(s, (35, 45, 58), (bx, by, bw, 10), border_radius=5)
+        if frac > 0:
+            pygame.draw.rect(s, (100, 220, 250), (bx, by, max(6, int(bw * frac)), 10), border_radius=5)
+        pygame.draw.rect(s, (200, 230, 245), (bx, by, bw, 10), width=1, border_radius=5)
+        s.blit(self.font_xs.render(f"{cur}/{target} {unit}", True, (200, 230, 245)), (bx, by + 13))
 
         # combo
         if self.streak >= 2:
-            mult = 1.0 + 0.1 * min(self.streak - 1, 10)
-            badge = self._outlined(f"COMBO x{self.streak}  ({mult:.1f}x)", 20, (255, 160, 70))
-            s.blit(badge, (518, 31 - badge.get_height() // 2))
+            badge = self._outlined(f"COMBO x{self.streak}", 20, (255, 160, 70))
+            s.blit(badge, (556, 31 - badge.get_height() // 2))
 
         # hearts
         base = self.assets.fit("ui_heart", 26, 24)
@@ -1049,16 +1017,20 @@ class Game:
     def draw_pause_overlay(self):
         s = self.view
         s.blit(self._overlay((0, 0, 0, 170)), (0, 0))
-        self._text_center(s, 215, self.font_lg, "PAUSED", (255, 255, 255))
+        self._text_center(s, 200, self.font_lg, "PAUSED", (255, 255, 255))
         self.btn_resume.draw(s)
         self.btn_pause_map.draw(s)
+        self.btn_pause_settings.draw(s)
         self.btn_menu.draw(s)
-        self._text_center(s, 510, self.font_xs, CONTROLS_HINT, (225, 220, 205))
+        self._text_center(s, 545, self.font_xs, CONTROLS_HINT, (225, 220, 205))
 
     def draw_shop(self):
         s = self.view
         s.blit(self._overlay((12, 14, 22, 225)), (0, 0))
-        self._text_center(s, 80, self.font_lg, f"LEVEL {self.level} COMPLETE!", (130, 235, 150))
+        if self.return_state == "level_complete":
+            self._text_center(s, 80, self.font_lg, f"LEVEL {self.level} COMPLETE!", (130, 235, 150))
+        else:
+            self._text_center(s, 80, self.font_lg, "UPGRADE SHOP", (255, 225, 115))
         self._text_center(s, 135, self.font_md, "SHOP", (255, 225, 115))
         s.blit(self.assets.fit("ui_coin", 28, 28), (SCREEN_WIDTH // 2 - 60, 172))
         s.blit(self.font_md.render(f"{self.coins}", True, (255, 220, 100)), (SCREEN_WIDTH // 2 - 24, 170))
@@ -1084,22 +1056,6 @@ class Game:
 
         self._text_center(s, 452, self.font_xs, "Time Freeze stops every patience bar for 6 seconds (SPACE).", (170, 178, 190))
         self.btn_shop_next.draw(s)
-
-    def draw_game_over(self):
-        s = self.view
-        s.blit(self._overlay((10, 6, 6, 205)), (0, 0))
-        self._text_center(s, 95, self.font_lg, "GAME OVER", (255, 100, 90))
-        self._text_center(s, 160, self.font_md, f"Final Score: {self.score}", (255, 255, 255))
-        if self.new_record:
-            pulse = 0.5 + 0.5 * math.sin(self.t * 6)
-            self._text_center(s, 197, self.font_md, "NEW HIGH SCORE!", (255, int(190 + 50 * pulse), 70))
-        else:
-            self._text_center(s, 197, self.font_sm, f"High Score: {self.high_score}", (200, 205, 215))
-        self._text_center(s, 245, self.font_sm, f"Customers served: {self.served}", COLOR_GOLD)
-        self._text_center(s, 275, self.font_sm, f"Best combo: x{self.best_combo}", COLOR_GOLD)
-        self._text_center(s, 305, self.font_sm, f"Level reached: {self.level}", COLOR_GOLD)
-        self.btn_restart.draw(s)
-        self.btn_go_menu.draw(s)
 
 
 if __name__ == "__main__":

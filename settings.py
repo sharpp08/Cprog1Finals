@@ -42,14 +42,14 @@ class Settings:
     def get(self, key):
         return self.data.get(key, DEFAULT_SETTINGS.get(key))
 
-    def set(self, key, val):
+    def set(self, key, val, save=True):
+        """Change a setting. Pass save=False while dragging a slider, then call save()."""
         self.data[key] = val
-        save_settings(self.data)
-        self.apply()
+        if save:
+            save_settings(self.data)
 
-    def apply(self):
-        # Apply audio volumes handled externally or via callbacks
-        pass
+    def save(self):
+        save_settings(self.data)
 
 class ToggleButton:
 

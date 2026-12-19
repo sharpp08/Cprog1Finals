@@ -11,75 +11,88 @@ import os
 import pygame
 
 
+MUSIC_FILES = ("Arcade Jazz Loop.mp3", "Arcade_Jazz_Loop.mp3")
+ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+
+
+def _ensure_mixer():
+    """Initialise the mixer if needed. Returns False when no audio device exists."""
+    try:
+        if not pygame.mixer.get_init():
+            pygame.mixer.init()
+        return pygame.mixer.get_init() is not None
+    except pygame.error:
+        return False
+
+
 class Music:
-    def __init__(self, volume=0.35):
+    """Looping background music (assets/Arcade Jazz Loop.mp3).
+
+    Mute / volume changes never stop the stream - they only change its volume - so
+    un-muting resumes the loop seamlessly. If the audio device or file is missing the
+    game simply runs silently.
+    """
+
+    DUCK_FACTOR = 0.4          # volume multiplier while ducked (e.g. paused)
+
+    def __init__(self, volume=0.4):
         self.enabled = True
-        self.volume = volume
-        self.user_volume = volume
+        self.user_volume = max(0.0, min(1.0, volume))
         self.ducked = False
         self.loaded = False
-        self.path = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)),
-            "assets",
-            "Arcade Jazz Loop.mp3"
-        )
-        print(f"[Music] Initialized. Resolved path: {self.path}")
-        print(f"[Music] File exists: {os.path.exists(self.path)}")
-        try:
-            if not pygame.mixer.get_init():
-                pygame.mixer.init()
-            init_info = pygame.mixer.get_init()
-            print(f"[Music] Mixer init status: {init_info}")
-        except Exception as e:
-            print(f"[Music] Mixer init error: {e}")
+        self._stopping = False
+        self._warned = False
+        self.path = self._find_track()
+
+    @staticmethod
+    def _find_track():
+        for name in MUSIC_FILES:
+            path = os.path.join(ASSETS_DIR, name)
+            if os.path.exists(path):
+                return path
+        return os.path.join(ASSETS_DIR, MUSIC_FILES[0])
 
     def start(self):
-        if not self.enabled:
-            print("[Music] start() called but music is disabled/muted.")
+        """Start the loop (no-op when muted or already playing)."""
+        if not self.enabled or not _ensure_mixer():
             return
         try:
-            if not pygame.mixer.get_init():
-                pygame.mixer.init()
             if not self.loaded:
-                if os.path.exists(self.path):
-                    pygame.mixer.music.load(self.path)
-                    self.loaded = True
-                    print(f"[Music] Successfully loaded: {self.path}")
-                else:
-                    print(f"[Music] ERROR: Background music file not found at {self.path}")
+                if not os.path.exists(self.path):
+                    if not self._warned:
+                        print(f"[Music] background track not found: {self.path}")
+                        self._warned = True
                     return
+                pygame.mixer.music.load(self.path)
+                self.loaded = True
+            if self._stopping:                  # a fade-out is still running: cut it
+                pygame.mixer.music.stop()
+                self._stopping = False
+            self.apply_volume()
             if not pygame.mixer.music.get_busy():
                 pygame.mixer.music.play(loops=-1, fade_ms=1000)
-                print(f"[Music] Playback started (loops=-1, fade_ms=1000). get_busy() = {pygame.mixer.music.get_busy()}")
-            else:
-                print(f"[Music] Already playing. get_busy() = {pygame.mixer.music.get_busy()}")
-            self.apply_volume()
-        except (pygame.error, FileNotFoundError, Exception) as e:
-            print(f"[Music] ERROR: Could not start background music: {e}")
+        except pygame.error as exc:
+            if not self._warned:
+                print(f"[Music] could not start background music: {exc}")
+                self._warned = True
 
     def stop(self, fade_ms=800):
         try:
             if pygame.mixer.get_init():
+                self._stopping = True
                 pygame.mixer.music.fadeout(fade_ms)
-        except Exception:
+        except pygame.error:
             pass
 
     def set_volume(self, v):
         self.user_volume = max(0.0, min(1.0, v))
-        self.volume = self.user_volume
         self.apply_volume()
 
     def set_enabled(self, flag):
-        self.enabled = flag
-        self.apply_volume()
-        if not flag:
-            try:
-                if pygame.mixer.get_init():
-                    pygame.mixer.music.set_volume(0.0)
-            except Exception:
-                pass
-        else:
+        self.enabled = bool(flag)
+        if self.enabled:
             self.start()
+        self.apply_volume()
 
     def duck(self):
         if not self.ducked:
@@ -95,19 +108,17 @@ class Music:
         try:
             if not pygame.mixer.get_init():
                 return
-            if not self.enabled:
-                pygame.mixer.music.set_volume(0.0)
-                return
-            vol = self.user_volume * (0.4 if self.ducked else 1.0)
+            vol = 0.0 if not self.enabled else self.user_volume * (self.DUCK_FACTOR if self.ducked else 1.0)
             pygame.mixer.music.set_volume(vol)
-        except Exception:
+        except pygame.error:
             pass
 
 
 class Sfx:
     def __init__(self, volume=0.30):
         self.enabled = True
-        self.volume = volume
+        self.volume = volume          # baked-in loudness of the synthesized sounds
+        self.level = 1.0              # user volume (0..1), applied when a sound is played
         self.sounds = {}
         try:
             if not pygame.mixer.get_init():
@@ -158,6 +169,12 @@ class Sfx:
         s["levelup"] = self._synth([(C5, C5, 0.09), (E5, E5, 0.09), (G5, G5, 0.09), (C6, C6, 0.09), (E6, E6, 0.25)], vol=0.9)
         s["freeze"] = self._synth([(1500, 600, 0.35)], vol=0.7)
         s["gameover"] = self._synth([(392, 392, 0.15), (330, 330, 0.15), (262, 262, 0.15), (196, 150, 0.45)], wave="square", vol=0.45)
+
+    def set_volume(self, v):
+        """User SFX volume (0..1). Sounds are synthesized once, so scale them per-Sound."""
+        self.level = max(0.0, min(1.0, v))
+        for snd in self.sounds.values():
+            snd.set_volume(self.level)
 
     def play(self, name):
         if self.enabled and name in self.sounds:

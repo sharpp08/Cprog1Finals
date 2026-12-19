@@ -41,6 +41,10 @@ class Effects:
         self.flash_time = self.flash_total = 0.0
         self.flash_color = (220, 40, 40)
         self.flash_alpha = 110
+        # user toggles (set from Settings by Game.apply_settings)
+        self.particles_on = True
+        self.shake_on = True
+        self.text_on = True
 
     def clear(self):
         self.items.clear()
@@ -54,6 +58,8 @@ class Effects:
 
     # ----------------- spawners -----------------
     def text(self, s, x, y, color=(255, 255, 255), size=26, life=1.1, rise=48):
+        if not self.text_on:
+            return
         surf = render_outline(self.font(size), s, color)
         self.items.append(dict(kind="text", surf=surf, x=x, y=y, t=0.0, life=life, rise=rise))
 
@@ -62,6 +68,8 @@ class Effects:
         self.items.append(dict(kind="icon", surf=surf, x=x, y=y, t=0.0, life=life, rise=rise))
 
     def burst(self, x, y, colors, n=16, speed=(80, 230), life=(0.4, 0.9), gravity=280, size=(3, 6)):
+        if not self.particles_on:
+            return
         for _ in range(n):
             a = random.uniform(0, math.tau)
             sp = random.uniform(*speed)
@@ -71,6 +79,8 @@ class Effects:
                 color=random.choice(colors), size=random.uniform(*size)))
 
     def stars(self, x, y, n=6):
+        if not self.particles_on:
+            return
         for _ in range(n):
             a = random.uniform(0, math.tau)
             sp = random.uniform(60, 190)
@@ -88,6 +98,8 @@ class Effects:
                 t=0.0, dur=0.7))
 
     def shake(self, mag=8, dur=0.35):
+        if not self.shake_on:
+            return
         self.shake_mag, self.shake_time, self.shake_total = mag, dur, dur
 
     def flash(self, color=(220, 40, 40), dur=0.35, alpha=110):

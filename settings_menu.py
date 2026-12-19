@@ -1,131 +1,129 @@
-import pygame
+"""
+settings_menu.py
+Full settings screen: master / music / SFX volume, mute, fullscreen, particles,
+screen shake, floating text and a two-click progress reset.
+It edits the *shared* Settings object owned by Game, so changes apply immediately.
+"""
+
 import os
 
-from settings import Settings, ToggleButton, Slider
+import pygame
+
 from button import Button
+from settings import Slider, ToggleButton
+
 
 class SettingsMenu:
-    def __init__(self, screen_width, screen_height, font_sm, font_md, font_lg):
-        self.sw = screen_width
-        self.sh = screen_height
-        self.font_sm = font_sm
-        self.font_md = font_md
+    def __init__(self, game):
+        self.game = game
+        self.settings = game.settings
+        self.sw, self.sh = 960, 640      # fixed logical canvas
+        font_sm, font_md, font_lg = game.font_sm, game.font_md, game.font_lg
         self.font_lg = font_lg
-        self.settings = Settings()
+        self.font_xs = game.font_xs
+        g = self.settings.get
 
         cx = self.sw // 2
-        cy = self.sh // 2
+        top = 160
+        self.master_slider = Slider(cx - 200, top, 400, 30, "Master Volume", g("master_volume"), font=font_sm)
+        self.music_slider = Slider(cx - 200, top + 55, 400, 30, "Music Volume", g("music_volume"), font=font_sm)
+        self.sfx_slider = Slider(cx - 200, top + 110, 400, 30, "Sound Effects", g("sfx_volume"), font=font_sm)
 
-        # Controls setup
-        self.master_slider = Slider(cx - 200, cy - 160, 400, 30, "Master Volume", self.settings.get("master_volume"), font=self.font_sm)
-        self.music_slider = Slider(cx - 200, cy - 105, 400, 30, "Music Volume", self.settings.get("music_volume"), font=self.font_sm)
-        self.sfx_slider = Slider(cx - 200, cy - 50, 400, 30, "Sound Effects", self.settings.get("sfx_volume"), font=self.font_sm)
+        row = top + 165
+        self.btn_sound = ToggleButton(cx - 200, row, 195, 38, "Sound", not g("muted"), font_sm)
+        self.btn_fullscreen = ToggleButton(cx + 5, row, 195, 38, "Fullscreen", g("fullscreen"), font_sm)
+        self.btn_particles = ToggleButton(cx - 200, row + 46, 195, 38, "Particles", g("particles"), font_sm)
+        self.btn_shake = ToggleButton(cx + 5, row + 46, 195, 38, "Screen Shake", g("screen_shake"), font_sm)
+        self.btn_text = ToggleButton(cx - 200, row + 92, 400, 38, "Floating Text", g("floating_text"), font_sm)
 
-        self.btn_mute = ToggleButton(cx - 200, cy + 5, 185, 38, "Mute Audio", self.settings.get("muted"), self.font_sm)
-        self.btn_fullscreen = ToggleButton(cx + 15, cy + 5, 185, 38, "Fullscreen", self.settings.get("fullscreen"), self.font_sm)
-        self.btn_particles = ToggleButton(cx - 200, cy + 50, 185, 38, "Particles", self.settings.get("particles"), self.font_sm)
-        self.btn_shake = ToggleButton(cx + 15, cy + 50, 185, 38, "Screen Shake", self.settings.get("screen_shake"), self.font_sm)
+        self.btn_reset = Button(cx - 200, row + 140, 400, 38, "RESET PROGRESS", font=font_sm)
+        self.reset_armed_at = -10000
+        self.btn_back = Button(cx - 110, row + 190, 220, 46, "SAVE & BACK", font=font_md)
 
-        self.btn_reset_progress = Button(cx - 200, cy + 98, 400, 38, "RESET PROGRESS (Click twice)", font=self.font_sm)
-        self.reset_confirm_timer = 0.0
+    # ------------------------------------------------------------------
+    def _close(self):
+        self.settings.save()
+        self.game.sfx.play("click")
+        self.game.state = self.game.return_state
 
-        self.btn_back = Button(cx - 110, cy + 148, 220, 46, "SAVE & BACK", font=self.font_md)
+    def handle_event(self, event):
+        g = self.game
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self._close()
+            return
 
-
-    def handle_event(self, event, main_game_instance):
+        sfx_was_dragging = self.sfx_slider.dragging
         if self.master_slider.handle_event(event):
-            self.settings.set("master_volume", self.master_slider.val)
-            main_game_instance.update_volumes()
+            self.settings.set("master_volume", self.master_slider.val, save=False)
+            g.update_volumes()
         elif self.music_slider.handle_event(event):
-            self.settings.set("music_volume", self.music_slider.val)
-            main_game_instance.update_volumes()
+            self.settings.set("music_volume", self.music_slider.val, save=False)
+            g.update_volumes()
         elif self.sfx_slider.handle_event(event):
-            self.settings.set("sfx_volume", self.sfx_slider.val)
-            main_game_instance.update_volumes()
-        elif self.btn_mute.handle_event(event):
-            self.settings.set("muted", self.btn_mute.active)
-            main_game_instance.set_audio_muted(self.btn_mute.active)
+            self.settings.set("sfx_volume", self.sfx_slider.val, save=False)
+            g.update_volumes()
+        elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            self.settings.save()
+            if sfx_was_dragging:
+                g.sfx.play("coin")              # let the player hear the new SFX level
+        elif self.btn_sound.handle_event(event):
+            g.set_audio_muted(not self.btn_sound.active)
         elif self.btn_fullscreen.handle_event(event):
-            # Switch only the physical display. The game keeps rendering to
-            # its fixed 960x640 logical canvas, which main.py scales to the
-            # actual monitor resolution every frame.
-            requested_fullscreen = self.btn_fullscreen.active
-            try:
-                if requested_fullscreen:
-                    new_display = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
-                else:
-                    new_display = pygame.display.set_mode((self.sw, self.sh), 0)
-                main_game_instance.display = new_display
-                self.settings.set("fullscreen", requested_fullscreen)
-            except pygame.error as error:
-                print(f"Unable to change display mode: {error}")
-                try:
-                    main_game_instance.display = pygame.display.set_mode((self.sw, self.sh), 0)
-                except pygame.error as fallback_error:
-                    print(f"Unable to restore windowed display: {fallback_error}")
-                self.btn_fullscreen.active = False
-                self.settings.set("fullscreen", False)
+            self.settings.set("fullscreen", self.btn_fullscreen.active)
+            g.apply_display_mode()
         elif self.btn_particles.handle_event(event):
             self.settings.set("particles", self.btn_particles.active)
+            g.apply_settings()
         elif self.btn_shake.handle_event(event):
             self.settings.set("screen_shake", self.btn_shake.active)
-        elif self.btn_reset_progress.handle_event(event):
+            g.apply_settings()
+        elif self.btn_text.handle_event(event):
+            self.settings.set("floating_text", self.btn_text.active)
+            g.apply_settings()
+        elif self.btn_reset.handle_event(event):
             now = pygame.time.get_ticks()
-            if now - self.reset_confirm_timer < 3000:
-                # Confirm reset
-                try:
-                    prog_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "progress.json")
-                    if os.path.exists(prog_path):
-                        os.remove(prog_path)
-                except Exception:
-                    pass
-                main_game_instance.sfx.play("buzz")
-                main_game_instance.fx.banner("PROGRESS RESET!", (255, 100, 90), life=1.5)
-                # Re-init level select
-                from level_map import LevelMap
-                main_game_instance.level_map = LevelMap(main_game_instance.sw if hasattr(main_game_instance, 'sw') else 960, 640, main_game_instance.font_sm, main_game_instance.font_md, main_game_instance.font_lg, main_game_instance.assets)
-                self.reset_confirm_timer = 0.0
+            if now - self.reset_armed_at < 3000:
+                self._reset_progress()
+                self.reset_armed_at = -10000
             else:
-                self.reset_confirm_timer = now
-                main_game_instance.sfx.play("click")
+                self.reset_armed_at = now
+                g.sfx.play("click")
         elif self.btn_back.handle_event(event):
+            self._close()
 
-            # Return to previous state (menu or paused)
-            main_game_instance.state = main_game_instance.return_state
+    def _reset_progress(self):
+        from level_map import CAMPAIGN_SAVE_FILE
+        try:
+            if os.path.exists(CAMPAIGN_SAVE_FILE):
+                os.remove(CAMPAIGN_SAVE_FILE)
+        except OSError:
+            pass
+        self.game.sfx.play("buzz")
+        self.game.fx.banner("PROGRESS RESET!", (255, 100, 90), life=1.5)
 
+    # ------------------------------------------------------------------
     def draw(self, surface):
-        # Dim overlay
+        # keep the Sound toggle in sync when the M key was used
+        self.btn_sound.active = not self.settings.get("muted")
+
         overlay = pygame.Surface((self.sw, self.sh), pygame.SRCALPHA)
-        overlay.fill((15, 20, 30, 230))
+        overlay.fill((15, 20, 30, 225))
         surface.blit(overlay, (0, 0))
 
-        # Panel box
-        pw, ph = 520, 480
-        px = (self.sw - pw) // 2
-        py = (self.sh - ph) // 2
-        panel_rect = pygame.Rect(px, py, pw, ph)
-        pygame.draw.rect(surface, (30, 38, 52), panel_rect, border_radius=16)
-        pygame.draw.rect(surface, (255, 215, 100), panel_rect, width=3, border_radius=16)
+        panel = pygame.Rect(self.sw // 2 - 260, 70, 520, 520)
+        pygame.draw.rect(surface, (30, 38, 52), panel, border_radius=16)
+        pygame.draw.rect(surface, (255, 215, 100), panel, width=3, border_radius=16)
 
-        # Title
-        title = self.font_lg.render("GAME SETTINGS", True, (255, 225, 110))
-        surface.blit(title, (px + pw // 2 - title.get_width() // 2, py + 25))
+        title = self.font_lg.render("SETTINGS", True, (255, 225, 110))
+        surface.blit(title, (panel.centerx - title.get_width() // 2, panel.y + 18))
 
-        # Controls
         self.master_slider.draw(surface)
         self.music_slider.draw(surface)
         self.sfx_slider.draw(surface)
+        for b in (self.btn_sound, self.btn_fullscreen, self.btn_particles, self.btn_shake, self.btn_text):
+            b.draw(surface)
 
-        self.btn_mute.draw(surface)
-        self.btn_fullscreen.draw(surface)
-        self.btn_particles.draw(surface)
-        self.btn_shake.draw(surface)
-        self.btn_reset_progress.draw(surface)
-
-        if pygame.time.get_ticks() - self.reset_confirm_timer < 3000 and self.reset_confirm_timer > 0:
-            warn = self.font_xs.render("Click AGAIN to confirm progress reset!", True, (255, 100, 90))
-            surface.blit(warn, (px + pw // 2 - warn.get_width() // 2, py + ph - 75))
-
+        armed = pygame.time.get_ticks() - self.reset_armed_at < 3000
+        self.btn_reset.label = "CLICK AGAIN TO CONFIRM RESET" if armed else "RESET PROGRESS"
+        self.btn_reset.draw(surface)
         self.btn_back.draw(surface)
-
-
