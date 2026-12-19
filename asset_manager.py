@@ -30,6 +30,8 @@ class AssetManager:
     def __init__(self, scale=SCALE):
         self.scale = scale
         self.cache = {}          # name -> Surface
+        self._fit = {}           # (name, w, h) -> aspect-preserving scaled Surface
+        self._stretch = {}       # (name, w, h) -> stretched Surface
         self.atlas = {}
         if os.path.exists(ATLAS_PATH):
             try:
@@ -42,19 +44,6 @@ class AssetManager:
         """Return a cached Surface for name; create fallback rectangle if missing."""
         if name in self.cache:
             return self.cache[name]
-
-        # Special check for root bg.webp asset
-        if name == "bg.webp":
-            path = os.path.join(ROOT, "assets", "bg.webp")
-            if os.path.exists(path):
-                try:
-                    surface = pygame.image.load(path)
-                    if pygame.display.get_surface() is not None:
-                        surface = surface.convert_alpha()
-                    self.cache[name] = surface
-                    return surface
-                except Exception:
-                    pass
 
         entry = self.atlas.get(name)
         surface = None
@@ -108,3 +97,24 @@ class AssetManager:
         bl = entry.get("baseline", entry.get("size", [0, 96])[1])
         return int(bl * self.scale)
 
+
+    def fit(self, name, max_w, max_h):
+        """Cached copy scaled to fit inside max_w x max_h, keeping aspect ratio."""
+        key = (name, max_w, max_h)
+        surf = self._fit.get(key)
+        if surf is None:
+            src = self.load(name)
+            k = min(max_w / src.get_width(), max_h / src.get_height())
+            size = (max(1, int(src.get_width() * k)), max(1, int(src.get_height() * k)))
+            surf = pygame.transform.smoothscale(src, size)
+            self._fit[key] = surf
+        return surf
+
+    def stretched(self, name, w, h):
+        """Cached copy stretched to exactly w x h (backgrounds)."""
+        key = (name, w, h)
+        surf = self._stretch.get(key)
+        if surf is None:
+            surf = pygame.transform.smoothscale(self.load(name), (w, h))
+            self._stretch[key] = surf
+        return surf

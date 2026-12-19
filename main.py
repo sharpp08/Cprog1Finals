@@ -1,24 +1,29 @@
 """
 main.py
-Complete playable 2D burger-assembly game in Python with pygame.
-Features menu, game loop, pause, shop, high scores, burger assembly, and chef/customer animations.
+Burger-Assembly Master: a 2D burger-assembly game in Python with pygame.
+
+Gameplay: build the burger each customer asks for and serve it before their
+patience runs out. Chain correct orders for a combo multiplier, serve VIP guests
+for double coins, spend coins in the shop between levels, and use Time Freeze
+(SPACE) to save a rush hour.
 """
 
-import os
-import sys
 import json
+import math
+import os
 import random
+import sys
+
 import pygame
-from PIL import Image, ImageFilter
 
 from asset_manager import AssetManager
 from burger import Burger
+from button import Button, IngredientButton
 from chef import Chef
 from customer import Customer
+from effects import Effects, render_outline
 from order import INGREDIENT_SPRITE, INGREDIENT_KEY
-from button import Button
-from campaign import CampaignMap, get_region_for_level, load_campaign_data, save_campaign_data
-from settings_menu import SettingsMenu
+from sound import Sfx
 
 # ----------------- CONFIG & CONSTANTS -----------------
 SCREEN_WIDTH = 960
@@ -27,578 +32,715 @@ FPS = 60
 SAVE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "high_score.json")
 
 COLOR_BG = (40, 30, 20)
-COLOR_TEXT = (240, 230, 210)
+COLOR_GOLD = (255, 225, 145)
+LEVEL_STEP = 500              # score needed per level (cumulative: level * LEVEL_STEP)
+PANEL_TOP = 470
+SLOT_POSITIONS = (190, 450, 710)
+MAX_HEARTS_CAP = 5
+MAX_FREEZE_CHARGES = 3
+FREEZE_SECONDS = 6.0
+COIN_TARGET = (32, 32)        # where flying coins land (HUD coin icon)
 
 INGREDIENT_LIST = [
-    ("bun_bottom", "Bottom Bun (1)"),
-    ("patty", "Patty (2)"),
-    ("cheese", "Cheese (3)"),
-    ("lettuce", "Lettuce (4)"),
-    ("tomato", "Tomato (5)"),
-    ("bun_top", "Top Bun (6)"),
+    ("bun_bottom", "Bottom Bun"),
+    ("patty", "Patty"),
+    ("cheese", "Cheese"),
+    ("lettuce", "Lettuce"),
+    ("tomato", "Tomato"),
+    ("bun_top", "Top Bun"),
 ]
+KEY_MAP = {
+    pygame.K_1: "1", pygame.K_2: "2", pygame.K_3: "3",
+    pygame.K_4: "4", pygame.K_5: "5", pygame.K_6: "6",
+}
+SHOP_ITEMS = [  # key, cost
+    ("patience", 30),
+    ("tips", 40),
+    ("freeze", 40),
+    ("heart", 60),
+]
+CONTROLS_HINT = ("1-6 add ingredient   ENTER serve   BACKSPACE clear   "
+                 "TAB choose customer   SPACE time freeze   P pause   M mute")
+
 
 class Game:
     def __init__(self):
         pygame.init()
-        # Audio is optional; allow startup when no audio device is available.
-        try:
-            pygame.mixer.init()
-        except pygame.error:
-            pass
-        # Keep a fixed logical canvas for all existing game/UI coordinates.
-        # The display surface may use the monitor's native resolution in fullscreen.
-        self.display = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
-        self.screen = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT)).convert()
-        # Cache display-sized artwork so static backgrounds are not resampled
-        # every frame. Pillow is already a project dependency.
-        self._scaled_asset_cache = {}
+        self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
         pygame.display.set_caption("Burger-Assembly Master")
+        self.view = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))   # everything draws here (screen shake)
         self.clock = pygame.time.Clock()
 
         self.assets = AssetManager(scale=1)
+        self.sfx = Sfx()
+        self.fx = Effects(self.assets)
+        self.fx.on_coin = self._coin_landed
+
+        self.font_xs = pygame.font.SysFont("Arial", 14, bold=True)
         self.font_sm = pygame.font.SysFont("Arial", 18, bold=True)
         self.font_md = pygame.font.SysFont("Arial", 24, bold=True)
         self.font_lg = pygame.font.SysFont("Arial", 36, bold=True)
+        self.title_surf = render_outline(pygame.font.SysFont("Arial", 46, bold=True),
+                                         "BURGER-ASSEMBLY MASTER", (255, 225, 115), (60, 30, 10), 3)
 
         self.state = "menu"
-        self.score = 0
-        self.coins = 50
-        self.hearts = 3
-        self.level = 1
+        self.t = 0.0
         self.high_score = self.load_high_score()
+        self.new_record = False
+        self._overlays = {}
+        self._empty_heart = None
+        self._outline_cache = {}
 
-        self.upgrades = {"patience": 1.0, "tips": 1.0, "speed": 1.0}
-
-        stations = {"counter": 280, "kitchen": 680}
-        self.chef = Chef(self.assets, stations, ground_y=465)
+        self.chef = Chef(self.assets, {"counter": 280, "kitchen": 680}, ground_y=465)
         self.burger = Burger()
-        self.customers = []
-        self.spawn_timer = 5.0
-        self.spawn_interval = 5.5
+        self.menu_items = [
+            dict(sprite=s, y=random.randint(70, 300), x=random.randint(0, SCREEN_WIDTH),
+                 v=random.choice((-1, 1)) * random.randint(25, 55), size=random.randint(46, 74),
+                 phase=random.random() * 6)
+            for s in ["food_burger", "food_fries", "food_soda", "food_milkshake", "food_cheese",
+                      "food_tomato", "food_lettuce", "food_patty", "food_burger", "food_fries"]
+        ]
 
-        self.feedbacks = []
-        self.bg_name = "bg_city"
-        self.exterior_bg = self.assets.load("restaurant_exterior")
-        self.interior_bg = self.assets.load("restaurant_interior")
-
-        self.campaign_map = CampaignMap(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg, self.assets)
-
+        self.reset_game()
         self.setup_buttons()
 
+    # ----------------- persistence -----------------
     def load_high_score(self):
-        """Load the saved high score, falling back safely when no save exists."""
         try:
-            with open(SAVE_FILE, "r", encoding="utf-8") as save_file:
-                data = json.load(save_file)
-            return max(0, int(data.get("high_score", 0)))
+            with open(SAVE_FILE, "r", encoding="utf-8") as f:
+                return max(0, int(json.load(f).get("high_score", 0)))
         except (OSError, ValueError, TypeError):
             return 0
 
     def save_high_score(self):
-        """Persist the best score without interrupting gameplay on I/O errors."""
         self.high_score = max(self.high_score, self.score)
         try:
-            with open(SAVE_FILE, "w", encoding="utf-8") as save_file:
-                json.dump({"high_score": self.high_score}, save_file, indent=2)
+            with open(SAVE_FILE, "w", encoding="utf-8") as f:
+                json.dump({"high_score": self.high_score}, f, indent=2)
         except OSError:
             pass
 
+    # ----------------- setup -----------------
     def setup_buttons(self):
-        """Create all menu, gameplay, pause, and shop controls."""
         cx = SCREEN_WIDTH // 2
-        self.btn_play = Button(cx - 140, 395, 280, 52, "PLAY", font=self.font_lg)
-        self.btn_settings = Button(cx - 140, 460, 280, 52, "SETTINGS", font=self.font_lg)
-        self.btn_quit = Button(cx - 140, 525, 280, 52, "QUIT", font=self.font_lg)
+        self.btn_play = Button(cx - 140, 430, 280, 58, "PLAY", font=self.font_lg)
+        self.btn_quit = Button(cx - 140, 505, 280, 58, "QUIT", font=self.font_lg)
         self.btn_pause = Button(SCREEN_WIDTH - 112, 8, 92, 46, "PAUSE", font=self.font_sm)
 
         self.ingredient_buttons = []
-        for index, (_, label) in enumerate(INGREDIENT_LIST):
-            key = str(index + 1)
+        for i, (ing, label) in enumerate(INGREDIENT_LIST):
+            icon = self.assets.fit(INGREDIENT_SPRITE[ing], 42, 34)
             self.ingredient_buttons.append(
-                (key, Button(16 + index * 156, 578, 148, 48, label.replace(" (", " [").replace(")", "]"), font=self.font_sm))
-            )
-        self.btn_serve = Button(375, 508, 175, 42, "SERVE  [ENT]", font=self.font_sm)
-        self.btn_trash = Button(560, 508, 175, 42, "CLEAR  [BKSP]", font=self.font_sm)
+                (str(i + 1), IngredientButton(16 + i * 156, 556, 148, 72, label, str(i + 1), icon)))
+        self.btn_serve = Button(560, 490, 190, 44, "SERVE  [ENTER]", font=self.font_sm)
+        self.btn_trash = Button(760, 490, 184, 44, "CLEAR  [BACKSPACE]", font=self.font_sm)
 
-        self.btn_resume = Button(cx - 110, 260, 220, 45, "RESUME", font=self.font_md)
-        self.btn_pause_settings = Button(cx - 110, 320, 220, 45, "SETTINGS", font=self.font_md)
-        self.btn_menu = Button(cx - 110, 380, 220, 45, "MAIN MENU", font=self.font_md)
-        self.btn_shop_patience = Button(cx - 180, 230, 360, 48, "PATIENCE +25% (30 coins)", font=self.font_sm)
-        self.btn_shop_tips = Button(cx - 180, 290, 360, 48, "TIPS +20% (40 coins)", font=self.font_sm)
-        self.btn_shop_speed = Button(cx - 180, 350, 360, 48, "CHEF SPEED +15% (35 coins)", font=self.font_sm)
-        self.btn_shop_next = Button(cx - 110, 430, 220, 50, "CONTINUE", font=self.font_md)
-        self.btn_restart = Button(cx - 110, 350, 220, 50, "RESTART", font=self.font_md)
+        self.btn_resume = Button(cx - 110, 300, 220, 50, "RESUME", font=self.font_md)
+        self.btn_menu = Button(cx - 110, 365, 220, 50, "MAIN MENU", font=self.font_md)
+        self.btn_shop = {
+            key: Button(cx - 210, 215 + i * 60, 420, 48, "", font=self.font_sm)
+            for i, (key, _) in enumerate(SHOP_ITEMS)
+        }
+        self.btn_shop_next = Button(cx - 130, 485, 260, 52, "CONTINUE  [ENTER]", font=self.font_md)
+        self.btn_restart = Button(cx - 110, 400, 220, 50, "RESTART", font=self.font_md)
+        self.btn_go_menu = Button(cx - 110, 465, 220, 50, "MAIN MENU", font=self.font_md)
 
-    def start_campaign_level(self, lvl):
-        self.level = lvl
+    def reset_game(self):
         self.score = 0
-        self.coins = 20 + lvl * 5
+        self.shown_score = 0.0
+        self.score_pulse = 0.0
+        self.coin_pulse = 0.0
+        self.coins = 20
         self.hearts = 3
+        self.max_hearts = 3
+        self.level = 1
+        self.upgrades = {"patience": 1.0, "tips": 1.0}
+        self.freeze_charges = 0
+        self.freeze_time = 0.0
+        self.streak = 0
+        self.best_combo = 0
+        self.served = 0
         self.customers = []
+        self.selected = None
         self.burger.clear()
-        self.spawn_timer = 0.0
-        self.spawn_interval = max(2.5, 5.5 - lvl * 0.05)
-        
-        region = get_region_for_level(lvl)
-        self.bg_name = region["bg"]
-        self.exterior_bg = self.assets.load("restaurant_exterior")
-        self.state = "playing"
+        self.stack_times = []
+        self.spawn_timer = 99.0          # first customer arrives right away
+        self.bg_name = "bg_city"
+        self.new_record = False
+        self.fx.clear()
 
-    def complete_current_level(self):
-        # Calculate stars based on remaining hearts & score
-        target_score = self.level * 500
-        stars = 3 if self.score >= target_score * 1.2 else (2 if self.score >= target_score else 1)
-        
-        # Save campaign progress
-        cdata = self.campaign_map.data
-        lvl_str = str(self.level)
-        if lvl_str not in cdata["levels"]:
-            cdata["levels"][lvl_str] = {"stars": 0, "high_score": 0}
-        
-        cdata["levels"][lvl_str]["stars"] = max(cdata["levels"][lvl_str].get("stars", 0), stars)
-        cdata["levels"][lvl_str]["high_score"] = max(cdata["levels"][lvl_str].get("high_score", 0), self.score)
-        
-        # Unlock next level
-        next_lvl = self.level + 1
-        if next_lvl <= 60:
-            cdata["max_unlocked"] = max(cdata["max_unlocked"], next_lvl)
-            
-        save_campaign_data(cdata)
-        
-        # Return to campaign map
-        self.campaign_map = CampaignMap(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg, self.assets)
-        self.campaign_map.focus_on_level(min(60, self.level + 1))
-        self.state = "campaign_map"
+    # ----------------- helpers -----------------
+    def level_goal(self):
+        return self.level * LEVEL_STEP
 
+    def spawn_interval(self):
+        return max(2.8, 5.5 - 0.4 * (self.level - 1))
+
+    def heart_pos(self, j):
+        return SCREEN_WIDTH - 148 - (self.max_hearts - 1 - j) * 30, 19
+
+    def _overlay(self, color):
+        if color not in self._overlays:
+            surf = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+            surf.fill(color)
+            self._overlays[color] = surf
+        return self._overlays[color]
+
+    def _outlined(self, text, size, color):
+        key = (text, size, color)
+        if key not in self._outline_cache:
+            if len(self._outline_cache) > 200:
+                self._outline_cache.clear()
+            self._outline_cache[key] = render_outline(self.fx.font(size), text, color, width=2)
+        return self._outline_cache[key]
+
+    def _coin_landed(self):
+        self.coin_pulse = 0.25
+        self.sfx.play("coin")
+
+    def add_score(self, pts):
+        self.score += pts
+        self.score_pulse = 0.3
+
+    def waiting_customers(self):
+        return [c for c in self.customers if c.state == "waiting"]
+
+    def target_customer(self):
+        waiting = self.waiting_customers()
+        if not waiting:
+            return None
+        if self.selected in waiting:
+            return self.selected
+        return min(waiting, key=lambda c: c.patience)       # default: the most urgent one
+
+    def cycle_target(self):
+        waiting = sorted(self.waiting_customers(), key=lambda c: c.slot_x)
+        if len(waiting) < 2:
+            return
+        cur = self.target_customer()
+        self.selected = waiting[(waiting.index(cur) + 1) % len(waiting)]
+        self.sfx.play("click")
+
+    def _click_customer(self, pos):
+        if pos[1] >= PANEL_TOP:
+            return
+        for c in self.waiting_customers():
+            if c.rect.collidepoint(pos):
+                self.selected = c
+                self.sfx.play("click")
+                return
+
+    # ----------------- main loop -----------------
     def run(self):
         running = True
         while running:
-            dt = self.clock.tick(FPS) / 1000.0
+            dt = min(self.clock.tick(FPS) / 1000.0, 0.05)
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
-                # Convert physical display mouse coordinates to the game's
-                # fixed 960x640 logical coordinate space.
-                if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
-                    event_data = event.dict.copy()
-                    display_w, display_h = self.display.get_size()
-                    if "pos" in event_data:
-                        event_data["pos"] = (
-                            round(event_data["pos"][0] * SCREEN_WIDTH / max(1, display_w)),
-                            round(event_data["pos"][1] * SCREEN_HEIGHT / max(1, display_h)),
-                        )
-                    if event.type == pygame.MOUSEMOTION and "rel" in event_data:
-                        event_data["rel"] = (
-                            round(event_data["rel"][0] * SCREEN_WIDTH / max(1, display_w)),
-                            round(event_data["rel"][1] * SCREEN_HEIGHT / max(1, display_h)),
-                        )
-                    event = pygame.event.Event(event.type, event_data)
-                self.handle_event(event)
-
+                elif not self.handle_event(event):
+                    running = False
             self.update(dt)
             self.draw()
-
         self.save_high_score()
         pygame.quit()
         sys.exit()
 
+    # ----------------- input -----------------
     def handle_event(self, event):
+        """Returns False when the game should quit."""
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_m:
+            self.fx.text("Sound ON" if self.sfx.toggle() else "Sound OFF", SCREEN_WIDTH // 2, 100, size=24, life=1.0, rise=20)
+
         if self.state == "menu":
-            if self.btn_play.handle_event(event):
-                # Open Candy Crush style campaign map instead of instantly starting level 1
-                self.campaign_map = CampaignMap(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg, self.assets)
-                self.state = "campaign_map"
-            elif self.btn_settings.handle_event(event):
-                self.return_state = "menu"
-                self.settings_menu = SettingsMenu(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg)
-                self.state = "settings"
-            elif self.btn_quit.handle_event(event):
-                pygame.quit()
-                sys.exit()
-
-        elif self.state == "campaign_map":
-            self.campaign_map.handle_event(event, self)
-
-        elif self.state == "settings":
-            self.settings_menu.handle_event(event, self)
-
-        elif self.state == "playing":
-            if self.btn_pause.handle_event(event):
-                self.state = "paused"
-            elif self.btn_serve.handle_event(event):
-                self.try_serve_burger()
-            elif self.btn_trash.handle_event(event):
-                self.burger.clear()
-                self.chef.grab_ingredient()
-
-            for ing_key, btn in self.ingredient_buttons:
-                if btn.handle_event(event):
-                    if self.burger.add_from_key(ing_key):
-                        self.chef.grab_ingredient(ing_key)
-
-            if event.type == pygame.KEYDOWN:
-                if event.key in KEY_MAP:
-                    ing_key = KEY_MAP[event.key]
-                    if self.burger.add_from_key(ing_key):
-                        self.chef.grab_ingredient(ing_key)
-                elif event.key == pygame.K_RETURN:
-                    self.try_serve_burger()
-                elif event.key == pygame.K_BACKSPACE:
-                    self.burger.clear()
-                    self.chef.grab_ingredient()
-                elif event.key == pygame.K_ESCAPE:
-                    self.state = "paused"
-
-        elif self.state == "paused":
-            if self.btn_resume.handle_event(event):
-                self.state = "playing"
-            elif self.btn_pause_settings.handle_event(event):
-                self.return_state = "paused"
-                self.settings_menu = SettingsMenu(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg)
-                self.state = "settings"
-            elif self.btn_menu.handle_event(event):
-                self.state = "menu"
-            elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                self.state = "playing"
-
-        elif self.state == "shop":
-            if self.btn_shop_patience.handle_event(event):
-                if self.coins >= 30:
-                    self.coins -= 30
-                    self.upgrades["patience"] += 0.25
-            elif self.btn_shop_tips.handle_event(event):
-                if self.coins >= 40:
-                    self.coins -= 40
-                    self.upgrades["tips"] += 0.20
-            elif self.btn_shop_speed.handle_event(event):
-                if self.coins >= 35:
-                    self.coins -= 35
-                    self.upgrades["speed"] += 0.15
-                    self.chef.speed *= 1.15
-                    self.chef.run_speed *= 1.15
-            elif self.btn_shop_next.handle_event(event):
-                self.level += 1
-                if self.level == 2:
-                    self.bg_name = "bg_park"
-                elif self.level >= 3:
-                    self.bg_name = "bg_town"
-                self.customers = []
-                self.state = "playing"
-
-        elif self.state == "game_over":
-            if self.btn_restart.handle_event(event):
+            if self.btn_play.handle_event(event) or (event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN):
+                self.sfx.play("click")
                 self.reset_game()
                 self.state = "playing"
+            elif self.btn_quit.handle_event(event):
+                return False
+
+        elif self.state == "playing":
+            self._handle_playing(event)
+
+        elif self.state == "paused":
+            if self.btn_resume.handle_event(event) or (event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_p)):
+                self.state = "playing"
             elif self.btn_menu.handle_event(event):
                 self.state = "menu"
 
+        elif self.state == "shop":
+            self._handle_shop(event)
 
+        elif self.state == "game_over":
+            if self.btn_restart.handle_event(event) or (event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN):
+                self.sfx.play("click")
+                self.reset_game()
+                self.state = "playing"
+            elif self.btn_go_menu.handle_event(event):
+                self.state = "menu"
+        return True
 
+    def _handle_playing(self, event):
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            self._click_customer(event.pos)
 
+        if self.btn_pause.handle_event(event):
+            self.state = "paused"
+        elif self.btn_serve.handle_event(event):
+            self.try_serve_burger()
+        elif self.btn_trash.handle_event(event):
+            self.clear_burger()
+        for key, btn in self.ingredient_buttons:
+            if btn.handle_event(event):
+                self.add_ingredient(key)
+
+        if event.type == pygame.KEYDOWN:
+            if event.key in KEY_MAP:
+                key = KEY_MAP[event.key]
+                for k, btn in self.ingredient_buttons:
+                    if k == key:
+                        btn.press()
+                self.add_ingredient(key)
+            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.btn_serve.press()
+                self.try_serve_burger()
+            elif event.key == pygame.K_BACKSPACE:
+                self.btn_trash.press()
+                self.clear_burger()
+            elif event.key == pygame.K_TAB:
+                self.cycle_target()
+            elif event.key == pygame.K_SPACE:
+                self.use_freeze()
+            elif event.key in (pygame.K_ESCAPE, pygame.K_p):
+                self.state = "paused"
+
+    def _handle_shop(self, event):
+        for i, (key, _) in enumerate(SHOP_ITEMS):
+            if self.btn_shop[key].handle_event(event):
+                self.buy(key)
+            elif event.type == pygame.KEYDOWN and event.key == pygame.K_1 + i:
+                self.btn_shop[key].press()
+                self.buy(key)
+        if self.btn_shop_next.handle_event(event) or (event.type == pygame.KEYDOWN and event.key in (pygame.K_RETURN, pygame.K_KP_ENTER)):
+            self.next_level()
+
+    # ----------------- actions -----------------
+    def add_ingredient(self, key):
+        if self.burger.add_from_key(key):
+            self.stack_times.append(pygame.time.get_ticks())
+            self.chef.grab_ingredient(INGREDIENT_KEY.get(key))
+            self.sfx.play("add")
+        elif self.burger.full:
+            self.fx.text("Burger is full!", 480, 450, (255, 140, 120), size=22, life=0.9, rise=20)
+            self.sfx.play("buzz")
+
+    def clear_burger(self):
+        if not self.burger.empty:
+            self.sfx.play("click")
+        self.burger.clear()
+        self.stack_times = []
+        self.chef.grab_ingredient()
+
+    def use_freeze(self):
+        if self.freeze_charges <= 0 or self.freeze_time > 0:
+            self.sfx.play("buzz")
+            return
+        self.freeze_charges -= 1
+        self.freeze_time = FREEZE_SECONDS
+        self.sfx.play("freeze")
+        self.fx.flash((140, 210, 255), 0.5, 90)
+        self.fx.banner("TIME FREEZE!", (150, 220, 255), life=1.2)
 
     def try_serve_burger(self):
         if self.burger.empty:
+            self.fx.text("Add ingredients first!", 480, 450, (255, 200, 120), size=22, life=0.9, rise=20)
+            self.sfx.play("buzz")
+            return
+        target = self.target_customer()
+        if target is None:
+            self.fx.text("No customer waiting!", 480, 450, (255, 200, 120), size=22, life=0.9, rise=20)
+            self.sfx.play("buzz")
             return
 
-        waiting_customer = next((c for c in self.customers if c.state == "waiting"), None)
-        if not waiting_customer:
-            return
-
-        served_stack = self.burger.serve_and_reset()
-        result = waiting_customer.order.score_against(served_stack)
+        stack = self.burger.serve_and_reset()
+        self.stack_times = []
+        result = target.order.score_against(stack)
+        cx, head = int(target.center_x), int(target.y)
 
         if result == "correct":
-            pts = 100 * self.level
-            tip = int(20 * self.upgrades["tips"])
-            self.score += pts + tip
-            self.coins += 10 + int(5 * self.upgrades["tips"])
-            waiting_customer.leaving = True
-            waiting_customer.state = "leaving"
-            self.chef.serve(holding_burger=True)
+            self.streak += 1
+            self.best_combo = max(self.best_combo, self.streak)
+            self.served += 1
+            mult = 1.0 + 0.1 * min(self.streak - 1, 10)
+            ratio = target.patience_ratio
+            tip = int(20 * (self.upgrades["tips"] - 1.0) / 0.2) if self.upgrades["tips"] > 1 else 0
+            pts = int((100 * self.level + int(50 * ratio)) * mult) + tip
+            earned = (10 + 5 * int(round((self.upgrades["tips"] - 1.0) / 0.2))) * (2 if target.vip else 1)
+            self.add_score(pts)
+            self.coins += earned
+            self.fx.text(f"+{pts}", cx, head - 20, (255, 225, 90), size=34, life=1.3, rise=60)
+            if self.streak >= 2:
+                self.fx.text(f"COMBO x{self.streak}", cx, head - 52, (255, 150, 60), size=22, life=1.3, rise=60)
+            if ratio > 0.7:
+                self.fx.text("FAST!", cx, head - 78, (120, 230, 255), size=20, life=1.3, rise=60)
+            if target.vip:
+                self.fx.text("VIP BONUS! x2 coins", cx, head - 100, (255, 215, 80), size=18, life=1.4, rise=60)
+            self.fx.stars(cx, head + 50, 7)
+            self.fx.burst(cx, head + 60, [(255, 225, 90), (255, 170, 60), (255, 255, 255)], n=14)
+            self.fx.coins(cx, head + 60, COIN_TARGET, n=5 if target.vip else 3)
+            self.fx.icon("ui_check", cx, head + 20, 40)
+            self.chef.serve(True)
             self.chef.celebrate()
-            self.feedbacks.append(("ui_check", 1.2, waiting_customer.slot_x, waiting_customer.slot_y - 80))
+            self.sfx.play("correct")
+            target.leave()
+
         elif result == "close":
+            self.served += 1
             pts = 40 * self.level
-            self.score += pts
+            self.add_score(pts)
             self.coins += 5
-            waiting_customer.leaving = True
-            waiting_customer.state = "leaving"
-            self.chef.serve(holding_burger=True)
-            self.feedbacks.append(("ui_check", 1.2, waiting_customer.slot_x, waiting_customer.slot_y - 80))
+            self.fx.text(f"Close! +{pts}", cx, head - 20, (255, 240, 150), size=26, life=1.2, rise=50)
+            self.fx.coins(cx, head + 60, COIN_TARGET, n=1)
+            self.chef.serve(True)
+            self.sfx.play("close")
+            target.leave()
+
         else:
             self.chef.get_dizzy()
-            self.hearts -= 1
-            self.feedbacks.append(("ui_x", 1.2, waiting_customer.slot_x, waiting_customer.slot_y - 80))
-            if self.hearts <= 0:
-                self.state = "game_over"
-                self.save_high_score()
+            self.sfx.play("wrong")
+            self.fx.icon("ui_x", cx, head + 20, 40)
+            self.fx.burst(cx, head + 60, [(230, 70, 60), (120, 40, 30)], n=12)
+            self.lose_heart("WRONG ORDER!", cx, head - 20)
 
+    def lose_heart(self, message, x, y):
+        self.hearts -= 1
+        self.streak = 0
+        self.fx.shake(9, 0.4)
+        self.fx.flash()
+        self.fx.text(message, x, y, (255, 90, 80), size=28, life=1.3, rise=50)
+        hx, hy = self.heart_pos(max(0, self.hearts))
+        self.fx.burst(hx + 12, hy + 12, [(230, 50, 70), (255, 120, 130)], n=12, speed=(40, 140))
+        self.sfx.play("lose")
+        if self.hearts <= 0:
+            self.end_game()
+
+    def end_game(self):
+        self.new_record = self.score > self.high_score
+        self.save_high_score()
+        self.state = "game_over"
+        self.sfx.play("gameover")
+
+    # ----------------- shop -----------------
+    def buy(self, key):
+        cost = dict(SHOP_ITEMS)[key]
+        blocked = ((key == "heart" and self.max_hearts >= MAX_HEARTS_CAP) or
+                   (key == "freeze" and self.freeze_charges >= MAX_FREEZE_CHARGES))
+        if self.coins < cost or blocked:
+            self.sfx.play("buzz")
+            return
+        self.coins -= cost
+        if key == "patience":
+            self.upgrades["patience"] += 0.25
+        elif key == "tips":
+            self.upgrades["tips"] += 0.20
+        elif key == "freeze":
+            self.freeze_charges += 1
+        elif key == "heart":
+            self.max_hearts += 1
+            self.hearts += 1
+        r = self.btn_shop[key].rect
+        self.fx.burst(r.centerx, r.centery, [(255, 225, 90), (255, 255, 255)], n=14)
+        self.sfx.play("coin")
+
+    def next_level(self):
+        self.level += 1
+        self.bg_name = "bg_city" if self.level == 1 else ("bg_park" if self.level == 2 else "bg_town")
+        self.customers = []
+        self.selected = None
+        self.burger.clear()
+        self.stack_times = []
+        self.freeze_time = 0.0
+        self.spawn_timer = 99.0
+        self.state = "playing"
+        self.sfx.play("levelup")
+        self.fx.banner(f"LEVEL {self.level}", sub="Customers are getting hungrier!")
+
+    # ----------------- update -----------------
     def update(self, dt):
-        if self.state == "playing":
-            self.chef.update(dt)
+        self.t += dt
+        if self.state != "paused":
+            self.fx.update(dt)
+        self.shown_score += (self.score - self.shown_score) * min(1.0, 8 * dt)
+        if abs(self.score - self.shown_score) < 1:
+            self.shown_score = float(self.score)
+        self.score_pulse = max(0.0, self.score_pulse - dt)
+        self.coin_pulse = max(0.0, self.coin_pulse - dt)
 
-            self.spawn_timer += dt
-            max_customers = min(3, 1 + self.level)
-            active_customers = [c for c in self.customers if c.state != "gone"]
-            if self.spawn_timer >= self.spawn_interval and len(active_customers) < max_customers:
+        if self.state != "playing":
+            return
+
+        self.chef.update(dt)
+        frozen = self.freeze_time > 0
+        if frozen:
+            self.freeze_time = max(0.0, self.freeze_time - dt)
+
+        # spawn customers on free slots
+        self.spawn_timer += dt
+        active = [c for c in self.customers if c.state != "gone"]
+        max_customers = min(3, 1 + self.level)
+        if self.spawn_timer >= self.spawn_interval() and len(active) < max_customers:
+            free = [p for p in SLOT_POSITIONS if p not in {c.slot_x for c in active}]
+            if free:
+                self.customers.append(Customer(
+                    self.assets, free[0], 455, self.level,
+                    self.upgrades["patience"], 3 + min(4, self.level)))
                 self.spawn_timer = 0.0
-                slot_positions = (190, 450, 710)
-                taken = {c.slot_x for c in active_customers}
-                free_slots = [p for p in slot_positions if p not in taken]
-                slot_x = free_slots[0] if free_slots else slot_positions[-1]
-                new_customer = Customer(self.assets, slot_x, 455, self.level, self.upgrades["patience"], max_ingredients=4 + min(2, self.level))
-                self.customers.append(new_customer)
 
-            for c in self.customers:
-                was_waiting = c.state == "waiting"
-                c.update(dt)
-                if was_waiting and c.state == "leaving" and c.patience <= 0:
-                    c.leaving = True
-                    c.state = "leaving"
-                    self.hearts -= 1
-                    self.feedbacks.append(("ui_x", 1.2, c.slot_x, c.slot_y - 80))
-                    self.chef.get_dizzy()
-                    if self.hearts <= 0:
-                        self.state = "game_over"
-                        self.save_high_score()
+        for c in self.customers:
+            c.frozen = frozen
+            c.update(dt)
+            if c.timed_out:
+                c.timed_out = False
+                self.lose_heart("TOO SLOW!", int(c.center_x), int(c.y) - 10)
+                if self.state != "playing":
+                    return
+        self.customers = [c for c in self.customers if c.state != "gone"]
 
-            self.customers = [c for c in self.customers if c.state != "gone"]
+        if self.score >= self.level_goal():
+            self.state = "shop"
+            self.sfx.play("levelup")
 
-            if self.score >= self.level * 500:
-                self.complete_current_level()
-
-        for fb in list(self.feedbacks):
-            icon_name, timer, fx, fy = fb
-            timer -= dt
-            if timer <= 0:
-                self.feedbacks.remove(fb)
-            else:
-                self.feedbacks[self.feedbacks.index(fb)] = (icon_name, timer, fx, fy)
-
-
+    # ----------------- drawing -----------------
     def draw(self):
-        self.screen.fill(COLOR_BG)
-
+        s = self.view
+        s.fill(COLOR_BG)
         if self.state == "menu":
             self.draw_menu()
-        elif self.state == "campaign_map":
-            self.campaign_map.update(1.0 / FPS) # or animate
-            self.campaign_map.draw(self.screen)
-        elif self.state == "settings":
-            if getattr(self, "return_state", "menu") == "paused":
-                # Draw underlying game/pause state first so it's visible behind settings
-                self.draw_game()
-                self.draw_pause_overlay()
-            else:
-                self.draw_menu()
-            self.settings_menu.draw(self.screen)
-        elif self.state in ("playing", "paused"):
+        else:
             self.draw_game()
             if self.state == "paused":
                 self.draw_pause_overlay()
-        elif self.state == "shop":
-            self.draw_shop()
-        elif self.state == "game_over":
-            self.draw_game_over()
+            elif self.state == "shop":
+                self.draw_shop()
+            elif self.state == "game_over":
+                self.draw_game_over()
+        self.fx.draw_overlay(s)
 
-        self._present_frame()
+        self.screen.fill((0, 0, 0))
+        self.screen.blit(s, self.fx.offset())
         pygame.display.flip()
 
-    def _present_frame(self):
-        """Present the logical canvas with high-quality, sharpened fullscreen scaling."""
-        display_size = self.display.get_size()
-        if display_size == (SCREEN_WIDTH, SCREEN_HEIGHT):
-            self.display.blit(self.screen, (0, 0))
-            return
-
-        # Lanczos retains more edge detail than bilinear smoothscale. A mild
-        # unsharp mask restores crisp outlines without harsh halos.
-        frame_bytes = pygame.image.tostring(self.screen, "RGB")
-        image = Image.frombytes("RGB", (SCREEN_WIDTH, SCREEN_HEIGHT), frame_bytes)
-        resampling = getattr(Image, "Resampling", Image)
-        image = image.resize(display_size, resampling.LANCZOS)
-        image = image.filter(ImageFilter.UnsharpMask(radius=1.0, percent=125, threshold=3))
-        pygame_frame = pygame.image.fromstring(image.tobytes(), display_size, "RGB")
-        self.display.blit(pygame_frame, (0, 0))
-
-    def _scaled_asset(self, name, size):
-        """Return a cached, high-quality scaled asset for the logical canvas."""
-        key = (name, tuple(size))
-        cached = self._scaled_asset_cache.get(key)
-        if cached is None:
-            source = self.assets.load(name)
-            cached = pygame.transform.smoothscale(source, size)
-            self._scaled_asset_cache[key] = cached
-        return cached
+    def _text_center(self, surf, y, font, text, color):
+        img = font.render(text, True, color)
+        surf.blit(img, (SCREEN_WIDTH // 2 - img.get_width() // 2, y))
 
     def draw_menu(self):
-        bg = self._scaled_asset("restaurant_exterior", (SCREEN_WIDTH, SCREEN_HEIGHT))
-        self.screen.blit(bg, (0, 0))
+        s = self.view
+        s.blit(self.assets.stretched("restaurant_exterior", SCREEN_WIDTH, SCREEN_HEIGHT), (0, 0))
+        s.blit(self._overlay((20, 20, 30, 150)), (0, 0))
 
-        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-        overlay.fill((20, 20, 30, 160))
-        self.screen.blit(overlay, (0, 0))
+        for it in self.menu_items:
+            x = (it["x"] + self.t * it["v"]) % (SCREEN_WIDTH + 160) - 80
+            y = it["y"] + math.sin(self.t * 1.6 + it["phase"]) * 14
+            s.blit(self.assets.fit(it["sprite"], it["size"], it["size"]), (int(x), int(y)))
 
-        title_font = pygame.font.SysFont("Arial", 30, bold=True)
-        title = title_font.render("BURGER-ASSEMBLY MASTER", True, (255, 225, 115))
-        self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 330))
+        pulse = 1.0 + 0.03 * math.sin(self.t * 2.2)
+        title = pygame.transform.smoothscale(
+            self.title_surf, (int(self.title_surf.get_width() * pulse), int(self.title_surf.get_height() * pulse)))
+        s.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 318 - title.get_height() // 2 + 20))
 
-        self.btn_play.draw(self.screen)
-        self.btn_settings.draw(self.screen)
-        self.btn_quit.draw(self.screen)
+        self._text_center(s, 372, self.font_md, f"HIGH SCORE: {self.high_score}", (255, 255, 255))
+        self.btn_play.draw(s)
+        self.btn_quit.draw(s)
+        self._text_center(s, 596, self.font_xs, CONTROLS_HINT, (225, 220, 205))
+
+    def _pill(self, rect):
+        pill = pygame.Surface(rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(pill, (8, 12, 18, 150), pill.get_rect(), border_radius=rect.h // 2)
+        self.view.blit(pill, rect.topleft)
 
     def draw_game(self):
-        # Use provided bg.webp as the full-screen immersive gameplay background
-        bg_img = self._scaled_asset("bg.webp", (SCREEN_WIDTH, SCREEN_HEIGHT))
-        self.screen.blit(bg_img, (0, 0))
+        s = self.view
+        s.blit(self.assets.stretched(self.bg_name, SCREEN_WIDTH, 225), (0, 0))
+        s.blit(self.assets.stretched("restaurant_interior", SCREEN_WIDTH, 300), (0, 205))
 
-        # Atmospheric lighting overlay
-        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-        overlay.fill((30, 20, 10, 40))
-        self.screen.blit(overlay, (0, 0))
-
+        target = self.target_customer() if self.state == "playing" else None
+        built = self.burger.list()
         for c in self.customers:
-            c.draw(self.screen, show_order_bubble=True, ui=None)
+            c.draw(s, selected=(c is target), built=built if c is target else None)
+        self.chef.draw(s)
 
-        self.chef.draw(self.screen)
+        if not self.customers:
+            self._text_center(s, 300, self.font_md, "Waiting for customers...", (255, 255, 255))
 
-        for icon_name, timer, fx, fy in self.feedbacks:
-            ic = self.assets.load(icon_name)
-            ic = pygame.transform.smoothscale(ic, (36, 36))
-            self.screen.blit(ic, (int(fx - 18), int(fy - int(1.2 - timer) * 20)))
+        if self.freeze_time > 0:
+            s.blit(self._overlay((140, 210, 255, 36)), (0, 0))
 
-        # Professional Top HUD Bar with rounded pill container and drop shadow
-        hud_rect = pygame.Rect(12, 12, SCREEN_WIDTH - 24, 56)
-        pygame.draw.rect(self.screen, (15, 20, 30, 220), hud_rect, border_radius=28)
-        pygame.draw.rect(self.screen, (255, 205, 90, 180), hud_rect, width=2, border_radius=28)
+        self._draw_hud()
+        self._draw_panel(target)
+        self.fx.draw(s)
 
-        # Coins Badge
-        coin_icon = pygame.transform.smoothscale(self.assets.load("ui_coin"), (26, 26))
-        self.screen.blit(coin_icon, (28, 27))
-        c_txt = self.font_md.render(str(self.coins), True, (255, 230, 120))
-        self.screen.blit(c_txt, (62, 24))
+    def _draw_hud(self):
+        s = self.view
+        hud = pygame.Surface((SCREEN_WIDTH, 62), pygame.SRCALPHA)
+        hud.fill((20, 28, 36, 235))
+        s.blit(hud, (0, 0))
+        pygame.draw.line(s, (255, 205, 90), (0, 61), (SCREEN_WIDTH, 61), 2)
 
-        # Score Badge with Star
-        star_icon = pygame.transform.smoothscale(self.assets.load("ui_star"), (26, 26))
-        self.screen.blit(star_icon, (160, 27))
-        s_txt = self.font_md.render(f"{self.score}", True, (255, 255, 255))
-        self.screen.blit(s_txt, (194, 24))
+        # coins
+        self._pill(pygame.Rect(10, 10, 96, 42))
+        size = int(24 + self.coin_pulse * 28)
+        coin = self.assets.fit("ui_coin", size, size)
+        s.blit(coin, (32 - coin.get_width() // 2, 31 - coin.get_height() // 2))
+        s.blit(self.font_md.render(str(self.coins), True, (255, 220, 100)), (52, 18))
 
-        # Level Objective Progress Badge
-        target_score = self.level * 500
-        prog_pct = min(1.0, self.score / max(1, target_score))
-        lvl_badge = pygame.Rect(320, 22, 190, 36)
-        pygame.draw.rect(self.screen, (30, 40, 55), lvl_badge, border_radius=18)
-        pygame.draw.rect(self.screen, (100, 220, 250), lvl_badge, width=2, border_radius=18)
-        
-        # Progress fill inside badge
-        if prog_pct > 0:
-            fill_rect = pygame.Rect(322, 24, int(186 * prog_pct), 32)
-            fill_surf = pygame.Surface((fill_rect.width, fill_rect.height), pygame.SRCALPHA)
-            fill_surf.fill((60, 140, 200, 100))
-            self.screen.blit(fill_surf, (fill_rect.x, fill_rect.y))
+        # score (counts up and pulses)
+        self._pill(pygame.Rect(116, 10, 206, 42))
+        s.blit(self.assets.fit("ui_star", 24, 24), (128, 19))
+        txt = self.font_md.render(f"Score: {int(round(self.shown_score))}", True, (240, 240, 240))
+        if self.score_pulse > 0:
+            k = 1 + self.score_pulse * 0.5
+            txt = pygame.transform.smoothscale(txt, (int(txt.get_width() * k), int(txt.get_height() * k)))
+        s.blit(txt, (160, 31 - txt.get_height() // 2))
 
-        lvl_txt = self.font_sm.render(f"LEVEL {self.level}  ({int(prog_pct * 100)}%)", True, (220, 245, 255))
-        self.screen.blit(lvl_txt, (lvl_badge.centerx - lvl_txt.get_width() // 2, lvl_badge.centery - lvl_txt.get_height() // 2))
+        # level + progress toward the shop
+        self._pill(pygame.Rect(332, 10, 176, 42))
+        s.blit(self.font_md.render(f"Lvl {self.level}", True, (100, 220, 250)), (346, 18))
+        prev = (self.level - 1) * LEVEL_STEP
+        prog = max(0.0, min(1.0, (self.score - prev) / LEVEL_STEP))
+        pygame.draw.rect(s, (35, 45, 58), (418, 25, 80, 12), border_radius=6)
+        if prog > 0:
+            pygame.draw.rect(s, (100, 220, 250), (418, 25, max(6, int(80 * prog)), 12), border_radius=6)
+        pygame.draw.rect(s, (200, 230, 245), (418, 25, 80, 12), width=1, border_radius=6)
 
-        # Hearts / Lives
-        heart_icon = pygame.transform.smoothscale(self.assets.load("ui_heart"), (26, 26))
-        for i in range(self.hearts):
-            self.screen.blit(heart_icon, (SCREEN_WIDTH - 150 - i * 36, 27))
+        # combo
+        if self.streak >= 2:
+            mult = 1.0 + 0.1 * min(self.streak - 1, 10)
+            badge = self._outlined(f"COMBO x{self.streak}  ({mult:.1f}x)", 20, (255, 160, 70))
+            s.blit(badge, (518, 31 - badge.get_height() // 2))
 
-        self.btn_pause.draw(self.screen)
+        # hearts
+        base = self.assets.fit("ui_heart", 26, 24)
+        if self._empty_heart is None:
+            self._empty_heart = base.copy()
+            self._empty_heart.fill((60, 60, 72, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        for j in range(self.max_hearts):
+            hx, hy = self.heart_pos(j)
+            if j < self.hearts:
+                icon = base
+                if self.hearts == 1:
+                    k = 1.0 + 0.18 * math.sin(self.t * 8)
+                    icon = pygame.transform.smoothscale(base, (int(base.get_width() * k), int(base.get_height() * k)))
+                s.blit(icon, (hx + 13 - icon.get_width() // 2, hy + 12 - icon.get_height() // 2))
+            else:
+                s.blit(self._empty_heart, (hx, hy))
 
-        # Bottom Kitchen Preparation Tray & Toolbar Panel
-        panel_rect = pygame.Rect(10, 460, SCREEN_WIDTH - 20, 172)
-        pygame.draw.rect(self.screen, (22, 28, 38, 245), panel_rect, border_radius=18)
-        pygame.draw.rect(self.screen, (255, 195, 80), panel_rect, width=3, border_radius=18)
+        self.btn_pause.draw(s)
 
-        # Burger Assembly Tray Header
-        build_label = self.font_sm.render(f"BURGER ASSEMBLY TRAY ({len(self.burger.list())}/{self.burger.max_height})", True, (255, 215, 110))
-        self.screen.blit(build_label, (25, 474))
+    def _draw_panel(self, target):
+        s = self.view
+        panel = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT - PANEL_TOP), pygame.SRCALPHA)
+        panel.fill((24, 29, 36, 245))
+        s.blit(panel, (0, PANEL_TOP))
+        pygame.draw.line(s, (255, 205, 90), (0, PANEL_TOP), (SCREEN_WIDTH, PANEL_TOP), 3)
 
-        # Visual Burger Tray Slot
-        tray_slot = pygame.Rect(20, 502, 330, 60)
-        pygame.draw.rect(self.screen, (35, 45, 60), tray_slot, border_radius=10)
-        pygame.draw.rect(self.screen, (90, 110, 140), tray_slot, width=2, border_radius=10)
+        stack = self.burger.list()
+        order = target.order.ingredients if target and target.order else None
+        s.blit(self.font_sm.render(f"YOUR BURGER  {len(stack)}/{self.burger.max_height}", True, COLOR_GOLD), (18, 484))
 
-        stack_x = 30
-        stack_y = 514
-        for ing in self.burger.list():
-            icon_name = INGREDIENT_SPRITE.get(ing)
-            if icon_name:
-                ic = self.assets.load(icon_name)
-                ic = pygame.transform.smoothscale(ic, (36, 36))
-                self.screen.blit(ic, (stack_x, stack_y))
-                stack_x += 38
+        # slot tray: green = matches the order here, red = mismatch, gold = no target
+        now = pygame.time.get_ticks()
+        for i in range(self.burger.max_height):
+            r = pygame.Rect(18 + i * 40, 508, 36, 36)
+            pygame.draw.rect(s, (38, 46, 58), r, border_radius=8)
+            border = (70, 82, 98)
+            if i < len(stack):
+                if order is None:
+                    border = (255, 205, 90)
+                else:
+                    ok = i < len(order) and order[i] == stack[i]
+                    border = (90, 220, 110) if ok else (235, 80, 70)
+                icon = self.assets.fit(INGREDIENT_SPRITE[stack[i]], 30, 26)
+                age = (now - self.stack_times[i]) / 1000.0 if i < len(self.stack_times) else 1.0
+                k = 1.0 + 0.4 * max(0.0, 1.0 - age / 0.2)
+                if k > 1.01:
+                    icon = pygame.transform.smoothscale(icon, (int(icon.get_width() * k), int(icon.get_height() * k)))
+                s.blit(icon, icon.get_rect(center=r.center))
+            pygame.draw.rect(s, border, r, width=2, border_radius=8)
 
-        # Action Buttons (Serve & Clear)
-        self.btn_serve.draw(self.screen)
-        self.btn_trash.draw(self.screen)
+        # power-up / hint area
+        clock = self.assets.fit("ui_clock", 24, 24)
+        s.blit(clock, (398, 486))
+        if self.freeze_time > 0:
+            s.blit(self.font_sm.render(f"FROZEN {self.freeze_time:.1f}s", True, (150, 220, 255)), (428, 487))
+            pygame.draw.rect(s, (35, 45, 58), (398, 516, 140, 8), border_radius=4)
+            pygame.draw.rect(s, (130, 205, 255), (398, 516, int(140 * self.freeze_time / FREEZE_SECONDS), 8), border_radius=4)
+        else:
+            col = (255, 240, 200) if self.freeze_charges else (120, 128, 140)
+            s.blit(self.font_sm.render(f"FREEZE x{self.freeze_charges}", True, col), (428, 487))
+            s.blit(self.font_xs.render("buy in the shop" if not self.freeze_charges else "press SPACE", True, (150, 158, 170)), (398, 516))
+        s.blit(self.font_xs.render("TAB / click: pick target", True, (150, 158, 170)), (398, 534))
 
-        # Ingredient Toolbar (Interactive Buttons)
-        for ing_key, btn in self.ingredient_buttons:
-            btn.draw(self.screen)
+        self.btn_serve.draw(s)
+        self.btn_trash.draw(s)
+        for _, btn in self.ingredient_buttons:
+            btn.draw(s)
 
     def draw_pause_overlay(self):
-        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-        overlay.fill((0, 0, 0, 180))
-        self.screen.blit(overlay, (0, 0))
-
-        title = self.font_lg.render("PAUSED", True, (255, 220, 100))
-        self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 190))
-
-        self.btn_resume.draw(self.screen)
-        self.btn_pause_settings.draw(self.screen)
-        self.btn_menu.draw(self.screen)
+        s = self.view
+        s.blit(self._overlay((0, 0, 0, 170)), (0, 0))
+        self._text_center(s, 215, self.font_lg, "PAUSED", (255, 255, 255))
+        self.btn_resume.draw(s)
+        self.btn_menu.draw(s)
+        self._text_center(s, 450, self.font_xs, CONTROLS_HINT, (225, 220, 205))
 
     def draw_shop(self):
-        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-        overlay.fill((20, 25, 35, 240))
-        self.screen.blit(overlay, (0, 0))
+        s = self.view
+        s.blit(self._overlay((12, 14, 22, 225)), (0, 0))
+        self._text_center(s, 80, self.font_lg, f"LEVEL {self.level} COMPLETE!", (130, 235, 150))
+        self._text_center(s, 135, self.font_md, "SHOP", (255, 225, 115))
+        s.blit(self.assets.fit("ui_coin", 28, 28), (SCREEN_WIDTH // 2 - 60, 172))
+        s.blit(self.font_md.render(f"{self.coins}", True, (255, 220, 100)), (SCREEN_WIDTH // 2 - 24, 170))
 
-        title = self.font_lg.render("UPGRADE SHOP", True, (255, 220, 100))
-        self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 100))
+        for i, (key, cost) in enumerate(SHOP_ITEMS):
+            btn = self.btn_shop[key]
+            maxed = False
+            if key == "patience":
+                lvl = int(round((self.upgrades["patience"] - 1.0) / 0.25)) + 1
+                label = f"[1] PATIENCE +25%   (Lv {lvl})   {cost} coins"
+            elif key == "tips":
+                lvl = int(round((self.upgrades["tips"] - 1.0) / 0.20)) + 1
+                label = f"[2] TIPS +20%   (Lv {lvl})   {cost} coins"
+            elif key == "freeze":
+                maxed = self.freeze_charges >= MAX_FREEZE_CHARGES
+                label = f"[3] TIME FREEZE   ({self.freeze_charges}/{MAX_FREEZE_CHARGES})   {cost} coins" if not maxed else "[3] TIME FREEZE   (MAX)"
+            else:
+                maxed = self.max_hearts >= MAX_HEARTS_CAP
+                label = f"[4] EXTRA HEART   ({self.max_hearts}/{MAX_HEARTS_CAP})   {cost} coins" if not maxed else "[4] EXTRA HEART   (MAX)"
+            btn.label = label
+            btn.enabled = self.coins >= cost and not maxed
+            btn.draw(s)
 
-        coin_icon = pygame.transform.smoothscale(self.assets.load("ui_coin"), (24, 24))
-        self.screen.blit(coin_icon, (SCREEN_WIDTH // 2 - 60, 155))
-        c_txt = self.font_md.render(f"Coins: {self.coins}", True, (255, 220, 100))
-        self.screen.blit(c_txt, (SCREEN_WIDTH // 2 - 28, 153))
-
-        self.btn_shop_patience.draw(self.screen)
-        self.btn_shop_tips.draw(self.screen)
-        self.btn_shop_speed.draw(self.screen)
-        self.btn_shop_next.draw(self.screen)
+        self._text_center(s, 452, self.font_xs, "Time Freeze stops every patience bar for 6 seconds (SPACE).", (170, 178, 190))
+        self.btn_shop_next.draw(s)
 
     def draw_game_over(self):
-        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-        overlay.fill((40, 10, 10, 220))
-        self.screen.blit(overlay, (0, 0))
-
-        title = self.font_lg.render("GAME OVER", True, (255, 100, 100))
-        self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 160))
-
-        score_txt = self.font_md.render(f"Final Score: {self.score}", True, (240, 240, 240))
-        self.screen.blit(score_txt, (SCREEN_WIDTH // 2 - score_txt.get_width() // 2, 230))
-
-        hs_txt = self.font_md.render(f"High Score: {max(self.high_score, self.score)}", True, (255, 220, 100))
-        self.screen.blit(hs_txt, (SCREEN_WIDTH // 2 - hs_txt.get_width() // 2, 280))
-
-        self.btn_restart.draw(self.screen)
-        self.btn_menu.draw(self.screen)
-
-
-KEY_MAP = {
-    pygame.K_1: "1",
-    pygame.K_2: "2",
-    pygame.K_3: "3",
-    pygame.K_4: "4",
-    pygame.K_5: "5",
-    pygame.K_6: "6",
-}
+        s = self.view
+        s.blit(self._overlay((10, 6, 6, 205)), (0, 0))
+        self._text_center(s, 95, self.font_lg, "GAME OVER", (255, 100, 90))
+        self._text_center(s, 160, self.font_md, f"Final Score: {self.score}", (255, 255, 255))
+        if self.new_record:
+            pulse = 0.5 + 0.5 * math.sin(self.t * 6)
+            self._text_center(s, 197, self.font_md, "NEW HIGH SCORE!", (255, int(190 + 50 * pulse), 70))
+        else:
+            self._text_center(s, 197, self.font_sm, f"High Score: {self.high_score}", (200, 205, 215))
+        self._text_center(s, 245, self.font_sm, f"Customers served: {self.served}", COLOR_GOLD)
+        self._text_center(s, 275, self.font_sm, f"Best combo: x{self.best_combo}", COLOR_GOLD)
+        self._text_center(s, 305, self.font_sm, f"Level reached: {self.level}", COLOR_GOLD)
+        self.btn_restart.draw(s)
+        self.btn_go_menu.draw(s)
 
 
 if __name__ == "__main__":
-    game = Game()
-    game.run()
+    Game().run()

@@ -6,12 +6,12 @@ An Order is a sequence of ingredient names a customer wants, e.g.
 
 import random
 
-# ingredients that can appear in orders, by level (levels add more)
+# Ingredient pools by level: first = bottom bun, last = top bun, the rest is
+# the filling pool. Each level unlocks one more filling.
 INGREDIENT_TIERS = [
-    ["bun_bottom", "patty", "bun_top"],                              # level 1
-    ["bun_bottom", "patty", "cheese", "bun_top"],                    # level 2
-    ["bun_bottom", "patty", "cheese", "lettuce", "bun_top"],         # level 3
-    ["bun_bottom", "patty", "cheese", "lettuce", "tomato", "bun_top"],# level 4+
+    ["bun_bottom", "patty", "cheese", "bun_top"],                        # level 1
+    ["bun_bottom", "patty", "cheese", "lettuce", "bun_top"],             # level 2
+    ["bun_bottom", "patty", "cheese", "lettuce", "tomato", "bun_top"],   # level 3+
 ]
 
 INGREDIENT_SPRITE = {
@@ -34,12 +34,18 @@ INGREDIENT_KEY = {  # number-key shortcuts
 
 class Order:
     def __init__(self, level, max_ingredients):
-        tier = min(INGREDIENT_TIERS, key=lambda t: abs(INGREDIENT_TIERS.index(t) - (level - 1)))
         tier = INGREDIENT_TIERS[min(level - 1, len(INGREDIENT_TIERS) - 1)]
-        # always start with bottom bun, end with top bun, fill middle randomly
         n = random.randint(3, max(3, max_ingredients))
-        middle_pool = tier[1:-1]
-        middle = [random.choice(middle_pool) for _ in range(n - 2)]
+        pool = tier[1:-1]
+
+        # fillings: never the same one twice in a row, and always a patty
+        middle = []
+        for _ in range(n - 2):
+            choices = [p for p in pool if not middle or p != middle[-1]] or pool
+            middle.append(random.choice(choices))
+        if "patty" not in middle:
+            middle[random.randrange(len(middle))] = "patty"
+
         self.ingredients = [tier[0]] + middle + [tier[-1]]
 
     def score_against(self, built):
