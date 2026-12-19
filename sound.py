@@ -23,14 +23,19 @@ class Music:
             "assets",
             "Arcade Jazz Loop.mp3"
         )
+        print(f"[Music] Initialized. Resolved path: {self.path}")
+        print(f"[Music] File exists: {os.path.exists(self.path)}")
         try:
             if not pygame.mixer.get_init():
                 pygame.mixer.init()
-        except Exception:
-            pass
+            init_info = pygame.mixer.get_init()
+            print(f"[Music] Mixer init status: {init_info}")
+        except Exception as e:
+            print(f"[Music] Mixer init error: {e}")
 
     def start(self):
         if not self.enabled:
+            print("[Music] start() called but music is disabled/muted.")
             return
         try:
             if not pygame.mixer.get_init():
@@ -39,14 +44,18 @@ class Music:
                 if os.path.exists(self.path):
                     pygame.mixer.music.load(self.path)
                     self.loaded = True
+                    print(f"[Music] Successfully loaded: {self.path}")
                 else:
-                    print(f"[Music] Warning: Background music file not found at {self.path}")
+                    print(f"[Music] ERROR: Background music file not found at {self.path}")
                     return
             if not pygame.mixer.music.get_busy():
                 pygame.mixer.music.play(loops=-1, fade_ms=1000)
+                print(f"[Music] Playback started (loops=-1, fade_ms=1000). get_busy() = {pygame.mixer.music.get_busy()}")
+            else:
+                print(f"[Music] Already playing. get_busy() = {pygame.mixer.music.get_busy()}")
             self.apply_volume()
         except (pygame.error, FileNotFoundError, Exception) as e:
-            print(f"[Music] Warning: Could not start background music: {e}")
+            print(f"[Music] ERROR: Could not start background music: {e}")
 
     def stop(self, fade_ms=800):
         try:
