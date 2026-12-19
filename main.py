@@ -105,6 +105,7 @@ class Game:
                                          "BURGER-ASSEMBLY MASTER", (255, 225, 115), (60, 30, 10), 3)
 
         self.state = "menu"
+        self._level_completion_committed = False
         self.t = 0.0
         self.high_score = self.load_high_score()
         self.new_record = False
@@ -173,7 +174,8 @@ class Game:
         self.btn_trash = Button(760, 490, 184, 44, "CLEAR  [BACKSPACE]", font=self.font_sm)
 
         self.btn_resume = Button(cx - 110, 300, 220, 50, "RESUME", font=self.font_md)
-        self.btn_menu = Button(cx - 110, 365, 220, 50, "MAIN MENU", font=self.font_md)
+        self.btn_pause_map = Button(cx - 110, 365, 220, 50, "LEVEL MAP", font=self.font_md)
+        self.btn_menu = Button(cx - 110, 430, 220, 50, "MAIN MENU", font=self.font_md)
         self.btn_shop = {
             key: Button(cx - 210, 215 + i * 60, 420, 48, "", font=self.font_sm)
             for i, (key, _) in enumerate(SHOP_ITEMS)
@@ -208,6 +210,7 @@ class Game:
 
     def start_campaign_level(self, level_num):
         self.level = level_num
+        self._level_completion_committed = False
         cfg = get_level_config(level_num)
         self.level_cfg = cfg
         prog = load_progress()
@@ -243,23 +246,31 @@ class Game:
         self.fx.banner(f"LEVEL {level_num}", sub=cfg.get("goal_desc", "Fulfill the order objective!"), life=1.8)
 
     def check_level_goal_reached(self):
+        # Only active gameplay can satisfy objectives; pause/menu states are inert.
+        if self.state != "playing" or self._level_completion_committed:
+            return False
         cfg = getattr(self, "level_cfg", get_level_config(self.level))
-        g_type = cfg["goal_type"]
-        val = cfg["goal_value"]
-        reached = False
-        if g_type == "serve_customers":
+        g_type, val = cfg.get("goal_type"), cfg.get("goal_value", 0)
+        if g_type in ("serve_customers", "customers"):
             reached = self.served >= val
         elif g_type == "score":
             reached = self.score >= val
-        elif g_type == "vip":
+        elif g_type in ("vip", "vips"):
             reached = getattr(self, "vip_served_count", 0) >= val
         elif g_type == "combo":
             reached = self.best_combo >= val
-
+        else:
+            reached = False
         if reached:
             self.trigger_level_complete()
+            return True
+        return False
 
     def trigger_level_complete(self):
+        # A level can only be awarded once, from active gameplay.
+        if self.state != "playing" or self._level_completion_committed:
+            return
+        self._level_completion_committed = True
         # Calculate stars
         cfg = self.level_cfg
         stars = 1
@@ -299,6 +310,8 @@ class Game:
         self.fx.banner(f"LEVEL {self.level} COMPLETE!", sub=f"Earned {stars} Stars!", life=2.0)
 
     def trigger_level_failed(self):
+        if self.state != "playing":
+            return
         self.state = "level_failed"
         self.sfx.play("lose")
         self.fx.banner("LEVEL FAILED", sub="Out of hearts! Try again.", life=1.5)
@@ -468,8 +481,12 @@ class Game:
             self._handle_playing(event)
 
         elif self.state == "paused":
+            # Route pause-screen input only to pause controls, never gameplay.
             if self.btn_resume.handle_event(event) or (event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_p)):
                 self.state = "playing"
+            elif self.btn_pause_map.handle_event(event):
+                self.level_map = LevelMap(SCREEN_WIDTH, SCREEN_HEIGHT, self.font_sm, self.font_md, self.font_lg, self.assets)
+                self.state = "level_select"
             elif self.btn_menu.handle_event(event):
                 self.state = "menu"
 
@@ -557,32 +574,18 @@ class Game:
         self.fx.banner("TIME FREEZE!", (150, 220, 255), life=1.2)
 
     def try_serve_burger(self):
+        # Serving is disabled outside active gameplay (especially while paused).
+        if self.state != "playing":
+            return
         if self.burger.empty:
             self.fx.text("Add ingredients first!", 480, 450, (255, 200, 120), size=22, life=0.9, rise=20)
             self.sfx.play("buzz")
             return
+
         target = self.target_customer()
         if target is None:
             self.fx.text("No customer waiting!", 480, 450, (255, 200, 120), size=22, life=0.9, rise=20)
             self.sfx.play("buzz")
-            return
-
-        # Check goal reached in playing update
-        cfg = getattr(self, "level_cfg", get_level_config(self.level))
-        g_type = cfg["goal_type"]
-        val = cfg["goal_value"]
-        reached = False
-        if g_type == "serve_customers":
-            reached = self.served >= val
-        elif g_type == "score":
-            reached = self.score >= val
-        elif g_type == "vip":
-            reached = getattr(self, "vip_served_count", 0) >= val
-        elif g_type == "combo":
-            reached = self.best_combo >= val
-
-        if reached:
-            self.trigger_level_complete()
             return
 
         stack = self.burger.serve_and_reset()
@@ -594,6 +597,8 @@ class Game:
             self.streak += 1
             self.best_combo = max(self.best_combo, self.streak)
             self.served += 1
+            if target.vip:
+                self.vip_served_count = getattr(self, "vip_served_count", 0) + 1
             mult = 1.0 + 0.1 * min(self.streak - 1, 10)
             ratio = target.patience_ratio
             tip = int(20 * (self.upgrades["tips"] - 1.0) / 0.2) if self.upgrades["tips"] > 1 else 0
@@ -602,12 +607,6 @@ class Game:
             self.add_score(pts)
             self.coins += earned
             self.fx.text(f"+{pts}", cx, head - 20, (255, 225, 90), size=34, life=1.3, rise=60)
-        # Remove old shop trigger on score >= level_goal since levels have specific victory conditions
-
-        if self.hearts <= 0:
-            self.trigger_level_failed()
-            return
-
             if self.streak >= 2:
                 self.fx.text(f"COMBO x{self.streak}", cx, head - 52, (255, 150, 60), size=22, life=1.3, rise=60)
             if ratio > 0.7:
@@ -633,13 +632,20 @@ class Game:
             self.chef.serve(True)
             self.sfx.play("close")
             target.leave()
-
         else:
+            self.streak = 0
             self.chef.get_dizzy()
             self.sfx.play("wrong")
             self.fx.icon("ui_x", cx, head + 20, 40)
             self.fx.burst(cx, head + 60, [(230, 70, 60), (120, 40, 30)], n=12)
             self.lose_heart("WRONG ORDER!", cx, head - 20)
+
+        if self.hearts <= 0:
+            self.trigger_level_failed()
+            return
+
+        # Evaluate the objective only after the order has changed level stats.
+        self.check_level_goal_reached()
 
     def lose_heart(self, message, x, y):
         self.hearts -= 1
@@ -752,6 +758,10 @@ class Game:
                 self.draw_shop()
             elif self.state == "game_over":
                 self.draw_game_over()
+            elif self.state == "level_complete":
+                self.draw_level_complete()
+            elif self.state == "level_failed":
+                self.draw_level_failed()
         self.fx.draw_overlay(s)
 
         self.screen.fill((0, 0, 0))
@@ -1041,8 +1051,9 @@ class Game:
         s.blit(self._overlay((0, 0, 0, 170)), (0, 0))
         self._text_center(s, 215, self.font_lg, "PAUSED", (255, 255, 255))
         self.btn_resume.draw(s)
+        self.btn_pause_map.draw(s)
         self.btn_menu.draw(s)
-        self._text_center(s, 450, self.font_xs, CONTROLS_HINT, (225, 220, 205))
+        self._text_center(s, 510, self.font_xs, CONTROLS_HINT, (225, 220, 205))
 
     def draw_shop(self):
         s = self.view
