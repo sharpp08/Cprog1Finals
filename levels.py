@@ -9,10 +9,10 @@ def level_config(n):
     is_boss = (n % 10 == 0)
 
     # Goal rotation: 0 = serve N customers, 1 = reach X score, 2 = serve N VIPs, 3 = combo of N
-    goal_types = ["customers", "score", "vips", "combo"]
+    goal_types = ["serve_customers", "score", "vip", "combo"]
     gt = goal_types[(n - 1) % len(goal_types)]
 
-    if gt == "customers":
+    if gt == "serve_customers":
         val = 6 + int(n * 0.35)
         if is_boss:
             val += 6
@@ -22,7 +22,7 @@ def level_config(n):
         if is_boss:
             val += 1500
         goal_desc = f"Reach {val} Score"
-    elif gt == "vips":
+    elif gt == "vip":
         val = 2 + int(n * 0.12)
         if is_boss:
             val += 3
